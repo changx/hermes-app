@@ -178,3 +178,16 @@ Jamie 在 2026-11-30 确认做四项：
 - **真实 Gateway 上的检查：** tg-userbot `tests/e2e/gateway_probe.py` 带 `HERMES_APP_SDK`，用这次发布的共享 client（`HermesClient.switchAutoReply`）和配对设备的 token，对真实 Gateway（插件 0.2.72）和真实 `Bridge` 切换：开 → 关 → 开，状态经 Thread 行返回；不存在的 Thread 被拒绝。
 - **回滚：** 桌面装回 v0.1.151；iOS `publish.mjs rollback --runtime b32a4b59… --to 8b26520e-8ead-499a-ad70-7cc932b98bd9`；插件把 `current` 指回 `releases/0.2.71` 并重启 Gateway（0.2.71 的代码能读写迁移后的库，不需要恢复数据）；tg-userbot `git checkout -B master 4eeb244` 并重启两个 daemon。
 - **没有做：** Jamie 的 Mac 和 iPhone 上的实际外观；真实账号上的切换（等 Gateway 重启）。
+
+### 2026-12-01 列表中的自动回复状态（Jamie「合并发布」）
+
+- **提交：** `20af668`。`main` 在 `dabcb2c`，tag `v0.1.153`。只有客户端；插件（0.2.72）和 tg-userbot 不变，没有重启 Gateway。
+- **桌面：** v0.1.153 在 Mac mini 构建，只发 DMG。第一次运行又在 codesign 失败（`A timestamp was expected but was not found`），第二次通过，代码没有变。v0.1.151、v0.1.152 和这次的第一次运行都是同一个失败。
+  - Mac mini：346 项测试，276 通过，0 失败，70 跳过；`npm audit` 0。
+  - 签名：`Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `bcfc8046-4d3d-4859-a171-e9b73b109df4` `"status":"Accepted"`；`The staple and validate action worked!`；`source=Notarized Developer ID`。
+  - `App code SHA-256` 的 12 个 dist 文件与本机在 tag 上的构建全部相同；DMG 的 `.sha256` 校验通过。
+- **Expo：** 运行目录在 `dabcb2c`，`hermes-app-expo.service` PID 993255 → 1079785。公开的 iOS 和 Android bundle 中 `external-mark-auto-` 0 → 1、`externalAuto` 0 → 3。
+- **iOS：** 签名更新 `4a968695-ca4f-4ad5-8373-befcf6aa4634`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`。没有新的 TestFlight build。上一个更新 `b50b90ff` 已被 iPhone 取到（更新服务日志：00:46 PST 返回 200，00:47 PST 以 `current=b50b90ff` 报到）。
+- **v0.1.152 发布后的检查（2026-12-01 00:02 PST）：** Gateway 在 2026-11-30 23:59:27 PST 重启后运行插件 0.2.72；9 个桥接 Thread 的 `external.auto_reply` 与 daemon 的设置一致；在 jacob 的 `James` 上用隐藏命令切换关 → 开，各 0.07 秒，聊天中没有新行，scope 和模型不变。这次切换用管理 token；配对设备的路径只在测试 Gateway 上验证过。
+- **回滚：** 桌面装回 v0.1.152；iOS `publish.mjs rollback --runtime b32a4b59… --to b50b90ff-7391-4773-a608-83365bb47efc`。
+- **没有做：** Jamie 的 Mac 和 iPhone 上的实际外观。
