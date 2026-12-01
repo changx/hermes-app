@@ -15,6 +15,15 @@ test('Recents and Todo rows say which sessions are bridged', () => {
   const sources = [{ slot: 'primary', name: 'home', client: c }];
   assert.deepEqual(recentRows(sources, now).map(r => [r.id, r.external]).sort(), [['plain', undefined], ['tg', 'telegram']]);
   assert.deepEqual(todoRows(sources).map(r => [r.id, r.external]).sort(), [['plain', undefined], ['tg', 'telegram']]);
+  assert.equal(recentRows(sources, now).some(r => 'externalAuto' in r), false, 'no state from the bridge: no state on the row');
+});
+
+test('Recents and Todo rows carry the auto-reply state of a bridged session', () => {
+  const auto = { state: 'on', paused_until: now + 600, on_command: '/tg-reply on', off_command: '/tg-reply off' };
+  const c = client([thread('tg', { external: { source: 'telegram', account: 'jacob', chat_id: '1', chat_kind: 'dm', auto_reply: auto } }), thread('plain')]);
+  const sources = [{ slot: 'primary', name: 'home', client: c }];
+  assert.deepEqual(recentRows(sources, now).map(r => [r.id, r.externalAuto]).sort(), [['plain', undefined], ['tg', auto]]);
+  assert.deepEqual(todoRows(sources).map(r => [r.id, r.externalAuto]).sort(), [['plain', undefined], ['tg', auto]]);
 });
 
 test('Reply puts the prefix before the draft, tells the mounted page and replaces an earlier prefix', () => {
@@ -30,8 +39,11 @@ test('Reply puts the prefix before the draft, tells the mounted page and replace
 
 test('every session list shows the mark, and the session page merges rows only when bridged', () => {
   const src = name => readFileSync(new URL('../src/' + name, import.meta.url), 'utf8');
-  assert.match(src('ChannelScreens.tsx'), /\{!!item\.external && <ExternalMark \/>\}/, 'Channel list');
-  assert.match(src('app/(tabs)/index.tsx'), /\{!!item\.external && <ExternalMark \/>\}/, 'Recents, Todo and search');
+  assert.match(src('ChannelScreens.tsx'), /\{!!item\.external && <ExternalMark auto=\{item\.external\.auto_reply\} \/>\}/, 'Channel list');
+  assert.match(src('app/(tabs)/index.tsx'), /\{!!item\.external && <ExternalMark auto=\{item\.externalAuto\} \/>\}/, 'Recents, Todo and search');
+  // Screen readers get the state in the row's own label.
+  assert.match(src('ChannelScreens.tsx'), /externalMark\(item\.external, Date\.now\(\) \/ 1000\)\.label/);
+  assert.match(src('app/(tabs)/index.tsx'), /auto_reply: item\.externalAuto \}, Date\.now\(\) \/ 1000\)\.label/);
   assert.match(src('App.tsx'), /bridged \? mergeSentRows\(rows\) : undefined/);
   assert.match(src('App.tsx'), /const external = sideSource \? undefined : /, 'a side chat is never bridged');
 });

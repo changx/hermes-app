@@ -13,8 +13,8 @@ import { isSessionMenuAction, sessionMenuItems } from './session-menu';
 import { activeGroupName, otherGroupUnread } from '../../../../packages/client/src/connectionGroups';
 import { sideChatsBySource, sideWindow } from '../../../../packages/client/src/sideChats';
 import { SideIcon } from './side-chats';
-import { MessageIcon } from './message-toolbar';
-import { externalService } from '../../../../packages/client/src/externalChat';
+import { externalMark } from '../../../../packages/client/src/externalChat';
+import { ExternalThreadMark } from './external-mark';
 
 // Only states that need the user's attention are shown in the tree.
 export const connectionHint: Partial<Record<string, string>> = { retrying: 'Reconnecting', suspended: 'Offline', blocked: 'Needs attention' };
@@ -32,7 +32,7 @@ const ThreadRow = memo(({thread,selected,draft,onMenu,source,menuOpen,side=false
   onContextMenu={onMenu ? event => { event.preventDefault(); onMenu(thread, event.clientX, event.clientY); } : undefined}
   onKeyDown={onMenu ? event => { if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { event.preventDefault(); const box = event.currentTarget.getBoundingClientRect(); onMenu(thread, box.left, box.bottom); } } : undefined}>
   <span className="thread-row-main">
-  {side ? <span className="tree-side-icon" aria-hidden="true"><SideIcon /></span> : null}<span className="thread-title">{thread.title}</span>{thread.external ? <span className="thread-external" role="img" aria-label={`${externalService(thread.external.source)} chat`}><MessageIcon name="plane" /></span> : null}{draft ? <span className="thread-draft" aria-label="Draft">draft</span> : null}{thread.running ? <span className="thread-status">Running</span> : null}{source ? <span className="thread-connection-name">{source}</span> : null}{thread.completedUnread ? <span className="thread-result-unread" role="img" aria-label="Completed, unread" /> : null}{hasTodo(thread.markers) ? <span className="thread-todo" role="img" aria-label="Todo"><Icon name="flag" /></span> : null}
+  {side ? <span className="tree-side-icon" aria-hidden="true"><SideIcon /></span> : null}<span className="thread-title">{thread.title}</span>{thread.external ? <ExternalThreadMark external={thread.external} /> : null}{draft ? <span className="thread-draft" aria-label="Draft">draft</span> : null}{thread.running ? <span className="thread-status">Running</span> : null}{source ? <span className="thread-connection-name">{source}</span> : null}{thread.completedUnread ? <span className="thread-result-unread" role="img" aria-label="Completed, unread" /> : null}{hasTodo(thread.markers) ? <span className="thread-todo" role="img" aria-label="Todo"><Icon name="flag" /></span> : null}
   </span>
 </button>);
 
@@ -156,7 +156,7 @@ export const NavigationPanel = memo(({ snapshot, onNewSession, draftThreads, onE
   const describe = (id: string): SessionCardInfo | undefined => {
     const thread = listed.find(item => item.id === id);
     if (!thread) return undefined;
-    const statuses = [thread.external && `${externalService(thread.external.source)} chat`, thread.running && 'Running', draftThreads?.has(id) && 'Draft', thread.completedUnread && 'Completed, unread', hasTodo(thread.markers) && 'Todo'].filter((item): item is string => !!item);
+    const statuses = [thread.external && externalMark(thread.external, Date.now() / 1000).label, thread.running && 'Running', draftThreads?.has(id) && 'Draft', thread.completedUnread && 'Completed, unread', hasTodo(thread.markers) && 'Todo'].filter((item): item is string => !!item);
     return { title: thread.title, project: projectName.get(thread.channelId), connection: multiple ? connectionName.get(thread.channelId) : undefined,
       statuses, labels: withoutTodo(thread.markers), lastMessageAt: thread.lastMessageAt };
   };

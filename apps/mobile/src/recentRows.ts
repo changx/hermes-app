@@ -2,6 +2,7 @@ import { inRecents } from '../../../packages/client/src/recents.ts';
 import { hasTodo, withoutTodo } from '../../../packages/client/src/todo.ts';
 import { frequentSessionLabels, sessionQueryScore, type SessionQuery } from '../../../packages/client/src/sessionSearch.ts';
 import { messageMatches, type SessionTextHit } from '../../../packages/client/src/sessionText.ts';
+import type { ExternalAutoReply } from '../../../packages/client/src/externalChat.ts';
 
 /** Directory data the Recents tab reads from one connection. */
 type Directory = {
@@ -10,7 +11,7 @@ type Directory = {
   channels: ReadonlyMap<string, { id: string; name: string }>;
   threads: ReadonlyMap<string, {
     id: string; project_id: string; title: string; title_alphabet?: string; markers?: readonly string[]; archived?: boolean | number; running?: boolean;
-    completed_unread?: boolean; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: unknown; external?: { source: string };
+    completed_unread?: boolean; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: unknown; external?: { source: string; auto_reply?: ExternalAutoReply };
   }>;
 };
 export type RecentSource = Readonly<{ slot: string; name: string; client: Directory | null }>;
@@ -21,6 +22,8 @@ export type RecentRow = Readonly<{
   markers: readonly string[]; titleAlphabet?: string;
   /** Bridged sessions (docs/external-chat.md): the outside service, for example `telegram`. */
   external?: string;
+  /** The chat's auto-reply state, when the bridge reports it. */
+  externalAuto?: ExternalAutoReply;
 }>;
 export type ChannelChoice = Readonly<{ key: string; slot: string; id: string; name: string; connectionName: string }>;
 
@@ -59,6 +62,7 @@ function listedRows(connections: readonly RecentSource[], keep: (thread: Directo
         markers: client.supportsSessionLabels ? [...(thread.markers ?? [])] : [],
         ...(thread.title_alphabet === undefined ? {} : { titleAlphabet: thread.title_alphabet }),
         ...(thread.external?.source ? { external: thread.external.source } : {}),
+        ...(thread.external?.auto_reply ? { externalAuto: thread.external.auto_reply } : {}),
         ...(thread.last_message_at === undefined ? {} : { lastMessageAt: thread.last_message_at }) });
     }
   }

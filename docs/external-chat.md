@@ -35,6 +35,11 @@ Jamie 在 2026-11-30 确认做四项：
 - 桌面：侧边栏的 Project 树、Recents、Todo。标记在行的右侧，与 draft、Running、未读点和 todo 旗标在同一区域；标题仍与其他行对齐。悬停卡片的状态中有 `Telegram chat`。
 - 手机：Channel 的 Session 列表、Recents、Todo、搜索结果。标记在标题下面一行的开头。
 - 读屏文字是 `Telegram chat`。
+- 桥接给出自动回复状态时，纸飞机的右下角有一个小圆点：绿色是开，黄色是暂停，灰色空心是关。读屏文字和桌面悬停卡片变成 `Telegram chat, auto-reply on`、`… off` 或 `… paused until 22:56`。
+  - 状态变化时圆点跟着变。暂停到时间后，圆点自己变成绿色。
+  - 圆点叠在纸飞机上，不占一行的位置，所以不会与 Running 的绿点混淆（Running 有文字）。
+  - 列表中的圆点只显示状态，不能点。切换在 Session 的输入框旁边（第 6 节）。
+  - 桥接没有给出状态时只有纸飞机，与以前一样。
 
 ### 3. 回复一条消息
 
@@ -116,9 +121,9 @@ Jamie 在 2026-11-30 确认做四项：
 - `packages/client/src/externalChat.ts`（纯函数，桌面和手机共用）：
   - `parseThreadExternal`、`externalTarget`：绑定和输入框文字。
   - `externalLines`、`replyTargets`、`replyDraft`：聊天消息行和回复前缀。
-  - `parseAutoReply`、`autoReplySwitch`：自动回复状态和按钮的文字（开、关、暂停，暂停何时结束）。`HermesClient.switchAutoReply`（`index.ts`）发出切换。
+  - `parseAutoReply`、`autoReplySwitch`、`externalMark`：自动回复状态、按钮的文字（开、关、暂停，暂停何时结束）和列表标记的文字。`HermesClient.switchAutoReply`（`index.ts`）发出切换。
   - `mergeSentRows`：合并规则。一条成功回复属于它上方最早的、还没有回复的输入，中间只能有输入和命令回复。还没有被服务器接受的输入不参与。返回 `alias`（没显示的行 → 代替它的行）和 `merged`。
-- 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记）。`DesktopThread.external` 由 `connection-service.ts` 给出。自动回复按钮在 `shell.tsx` 的 `.composer-auto`，经 `desktop:switch-auto-reply` 到 `ConnectionService.switchAutoReply`。
+- 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记，用 `external-mark.tsx` 的 `ExternalThreadMark`）。`DesktopThread.external` 由 `connection-service.ts` 给出。自动回复按钮在 `shell.tsx` 的 `.composer-auto`，经 `desktop:switch-auto-reply` 到 `ConnectionService.switchAutoReply`。
 - 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）、`AutoReplyButton.tsx`（自动回复按钮）。
 
 ## 测试（本机，2026-11-30）
@@ -136,6 +141,12 @@ Jamie 在 2026-11-30 确认做四项：
 - 服务器一侧：tg-userbot `tests/e2e/gateway_probe.py` 在真实 Gateway 上用配对设备的 token 发同样的请求，状态切换两次，其他隐藏命令得到 403。
 - 全量：client 180 项通过；手机 303 项通过；iOS 和 Android 导出成功；桌面 345 项中 9 项失败，都是本机原有的 Chromium/Electron 环境失败，新测试通过。
 - 没有做：Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的切换。
+
+### 列表中的自动回复状态（本机，2026-12-01）
+
+- 共享 client：`external-chat.test.mjs` 新增 1 项（`externalMark` 的文字和状态）。
+- 桌面：`external-auto-reply-ui.test.mjs` 新增 1 项（Chromium，生产组件 `NativeWorkspace`）：三种状态的文字和圆点颜色；圆点在纸飞机右下角、在行内、不碰标题；没有状态时只有纸飞机；暂停到时间自己变；行上的状态变化时标记跟着变；Recents 行相同。
+- 手机：`tests/external-mark.test.mjs` 2 项，`tests/external-chat.test.mjs` 新增 1 项（Recents 和 Todo 行带状态）。
 
 ## 发布记录
 

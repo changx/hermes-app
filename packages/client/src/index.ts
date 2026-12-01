@@ -18,7 +18,7 @@ export { threadModelOptions, threadModelLabel, threadModelKey, threadModelReques
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
 import { parseThreadExternal, type ThreadExternal } from './externalChat';
-export { parseThreadExternal, parseAutoReply, autoReplySwitch, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type AutoReplySwitch, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
+export { parseThreadExternal, parseAutoReply, autoReplySwitch, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
 export type { ConditionalHeaders, WorkspaceApi, WorkspaceState, WorkspaceEntry, WorkspacePage, AgentsDocument, ChannelAttachmentPage } from './workspace';

@@ -1060,7 +1060,12 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .composer-auto-off .composer-auto-label { color: var(--app-muted); }
 .composer-auto-until { color: var(--app-muted); font-variant-numeric: tabular-nums; }
 .user-message-sent { color: var(--app-muted); font-size: calc(var(--app-font-size) * .75); font-variant-numeric: tabular-nums; cursor: default; }
-.thread-external { display: inline-flex; flex: none; color: #229ed9; }
+.thread-external { position: relative; display: inline-flex; flex: none; color: #229ed9; }
+/* The chat's auto-reply state, as a badge on the plane: green = on, amber = paused, hollow = off. */
+.thread-external-auto { margin-right: 3px; }
+.thread-external-badge { position: absolute; right: -4px; bottom: -2px; width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; background: #238636; }
+.thread-external-auto-paused .thread-external-badge { background: #b7791f; }
+.thread-external-auto-off .thread-external-badge { border: 1.5px solid #8a94a3; background: #fff; }
 .thread-external svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .side-mark-row { margin: 6px 0 0 -6px; }
 .side-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border: 1px solid var(--app-border); border-radius: 999px; background: transparent; color: var(--app-label); font-size: calc(var(--app-font-size) - 2px); cursor: pointer; }

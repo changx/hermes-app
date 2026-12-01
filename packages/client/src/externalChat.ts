@@ -67,6 +67,22 @@ export function autoReplySwitch(auto: ExternalAutoReply, now: number, clock: (se
 }
 
 const SERVICES: Readonly<Record<string, string>> = { telegram: 'Telegram' };
+/** The mark of a bridged Session in a list: its text, and the auto-reply state when the bridge reports it. */
+export type ExternalMarkView = Readonly<{
+  /** For example "Telegram chat" or "Telegram chat, auto-reply paused until 22:56". */ label: string;
+  /** Absent when the bridge reports no state: the mark then shows no state. */ mode?: AutoReplySwitch['mode'];
+  /** Seconds until a pause ends (the mark then changes by itself). */ endsIn?: number;
+}>;
+
+/** The list mark for `external` at the time `now` (Unix seconds). */
+export function externalMark(external: ThreadExternal, now: number, clock?: (seconds: number) => string): ExternalMarkView {
+  const chat = `${externalService(external.source)} chat`;
+  if (!external.auto_reply) return { label: chat };
+  const view = autoReplySwitch(external.auto_reply, now, clock);
+  const state = view.label.charAt(0).toLowerCase() + view.label.slice(1);
+  return { label: `${chat}, ${view.until ? `${state} ${view.until}` : state}`, mode: view.mode, ...(view.endsIn === undefined ? {} : { endsIn: view.endsIn }) };
+}
+
 /** Display name of the outside service. */
 export const externalService = (source: string): string => SERVICES[source] ?? source.charAt(0).toUpperCase() + source.slice(1);
 

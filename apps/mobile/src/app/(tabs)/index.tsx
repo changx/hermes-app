@@ -13,7 +13,7 @@ import { mergeFileHits, mergeMessageHits, quickLabels, recentRows, searchRecentR
 import type { SessionTextHit } from '../../../../../packages/client/src/sessionText';
 import { TodoFlag } from '../../TodoFlag';
 import { ExternalMark } from '../../ExternalMark';
-import { externalService } from '../../../../../packages/client/src/externalChat';
+import { externalMark } from '../../../../../packages/client/src/externalChat';
 import { hasTodo } from '../../../../../packages/client/src/todo';
 import { addQueryLabel, emptySessionQuery, removeQueryLabel, sessionQueryActive, type SessionQuery } from '../../../../../packages/client/src/sessionSearch';
 import { useSessionNavigation } from '../../sessionNavigation';
@@ -194,11 +194,11 @@ export default function Recents() {
         const source = multiple ? `${item.channelName} · ${item.connectionName}` : item.channelName;
         return <Pressable accessibilityRole="button" onPress={() => navigation.threadOn(item.slot, item.id)}
           {...menu.rowProps({ slot: item.slot, client: clientOf(item), id: item.id, title: item.title })}
-          accessibilityLabel={[item.title, source, item.external ? `${externalService(item.external)} chat` : undefined, item.running ? 'Running' : undefined, item.completedUnread ? 'Completed, unread' : undefined, todo ? 'Todo' : undefined].filter(Boolean).join(', ')}
+          accessibilityLabel={[item.title, source, item.external ? externalMark({ source: item.external, account: '', chat_id: '', chat_kind: 'dm', auto_reply: item.externalAuto }, Date.now() / 1000).label : undefined, item.running ? 'Running' : undefined, item.completedUnread ? 'Completed, unread' : undefined, todo ? 'Todo' : undefined].filter(Boolean).join(', ')}
           style={({ pressed }) => [s.card, pressed && s.pressed]}>
           <Text numberOfLines={2} style={s.heading}>{item.title}</Text>
           <View style={s.meta}>
-            {!!item.external && <ExternalMark />}
+            {!!item.external && <ExternalMark auto={item.externalAuto} />}
             <Text numberOfLines={1} style={s.source}>{source}</Text>
             <MessageTime seconds={item.lastMessageAt} />
             {item.running && <View style={s.running}><View style={s.runningDot} /><Text style={s.runningText}>Running</Text></View>}

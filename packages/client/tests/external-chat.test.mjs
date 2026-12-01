@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
+import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, externalMark, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
 const bundle = await build({ entryPoints: [new URL('../src/liveProtocol.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { parseCatalogue } = module.exports;
@@ -60,6 +60,16 @@ test('auto-reply switch: on, off, paused and a pause that ended', () => {
   assert.equal(autoReplySwitch({ ...auto, paused_until: 1900 }, 1900, clock).mode, 'on', 'the pause ends at its time without a new row');
   assert.equal(autoReplySwitch({ ...auto, state: 'off', paused_until: 1900 }, 100, clock).mode, 'off', 'off is never shown as paused');
   assert.match(autoReplySwitch({ ...auto, paused_until: 1796108203 }, 1796108000).until, /^until \d\d:\d\d$/);
+});
+
+test('list mark: the chat, and the auto-reply state when the bridge reports it', () => {
+  const clock = seconds => `T${seconds}`;
+  assert.deepEqual(externalMark(binding, 100, clock), { label: 'Telegram chat' });
+  assert.deepEqual(externalMark({ ...binding, auto_reply: auto }, 100, clock), { label: 'Telegram chat, auto-reply on', mode: 'on' });
+  assert.deepEqual(externalMark({ ...binding, auto_reply: { ...auto, state: 'off' } }, 100, clock), { label: 'Telegram chat, auto-reply off', mode: 'off' });
+  assert.deepEqual(externalMark({ ...binding, auto_reply: { ...auto, paused_until: 1900 } }, 100, clock), { label: 'Telegram chat, auto-reply paused until T1900', mode: 'paused', endsIn: 1800 });
+  assert.deepEqual(externalMark({ ...binding, auto_reply: { ...auto, paused_until: 1900 } }, 1900, clock), { label: 'Telegram chat, auto-reply on', mode: 'on' });
+  assert.equal(externalMark({ ...binding, source: 'signal', auto_reply: auto }, 100).label, 'Signal chat, auto-reply on');
 });
 
 test('the switch submits the declared command hidden and waits until it ran; the state arrives on the Thread row', async () => {

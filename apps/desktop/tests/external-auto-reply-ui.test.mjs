@@ -106,3 +106,75 @@ test('Chromium: the auto-reply switch shows on, off and paused, and a press asks
     assert.equal(r.normal, false); assert.equal(r.side, false);
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
+
+// Session lists: the plane of a bridged Session carries a badge with the chat's auto-reply state.
+test('Chromium: the sidebar mark shows the auto-reply state of each bridged Session', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'external-auto-reply-list-'));
+  try {
+    const bundle = await build({ stdin: { resolveDir: new URL('../../../', import.meta.url).pathname, loader: 'tsx', contents: `
+      import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
+      import {NativeWorkspace} from './apps/desktop/src/renderer/native-workspace';
+      window.hermesDesktop={getRuntimeInfo:()=>({platform:'linux',versions:{}}),getSnapshot:async()=>({}),loadLocalDrafts:async()=>({}),saveLocalDraft:async()=>{},
+        showContextMenu:async()=>undefined,setContentBounds:async()=>{},newTab:async()=>{},selectThread:async()=>{},browserAction:async()=>{},openBrowser:async()=>{},activateTab:async()=>{},closeTab:async()=>{},
+        setSidePanelBounds:async()=>{},listAutomations:async()=>({supported:false,automations:[],failed:[]})};
+      const now=Date.now()/1000;
+      const t=(id,title,extra={})=>({id,channelId:'p',title,markers:[],running:false,lastMessageAt:now-60,...extra});
+      const external={source:'telegram',account:'jacob',chat_id:'975927515',chat_kind:'dm'};
+      const auto=(state,extra={})=>({...external,auto_reply:{state,on_command:'/tg-reply on',off_command:'/tg-reply off',...extra}});
+      const until=Math.floor(now)+1500;
+      const threads=[t('on','TG · James',{external:auto('on')}),t('off','TG · core team',{external:auto('off')}),t('paused','TG · Frank',{external:auto('on',{paused_until:until})}),
+        t('ending','TG · Ann',{external:auto('on',{paused_until:now+0.4})}),t('bare','TG · old bridge',{external}),t('plain','Normal')];
+      const base={revision:1,phase:'connected',connectionState:'online',connectionLabel:'Online',channels:[{id:'p',name:'TG · jacob'}],selectedChannelId:'p',selectedThreadId:'plain',interactions:[],canLoadOlder:false,messages:[],tabActive:true,draftIdentity:'one',
+        threads,tabs:[{id:'tab1',kind:'session',threadId:'plain',title:'Normal'}],activeTabId:'tab1'};
+      const root=createRoot(document.getElementById('root'));
+      const tick=(ms=0)=>new Promise(r=>setTimeout(r,ms));
+      const box=el=>{const b=el.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,w:b.width,h:b.height}};
+      const row=id=>document.querySelector('.channel-tree .tree-thread[data-thread-id="'+id+'"]');
+      const read=id=>{const mark=row(id)?.querySelector('.thread-external');if(!mark)return null;const badge=mark.querySelector('.thread-external-badge');const style=badge&&getComputedStyle(badge);
+        return {label:mark.getAttribute('aria-label'),role:mark.getAttribute('role'),cls:mark.className,badge:badge?{bg:style.backgroundColor,border:style.borderTopWidth+' '+style.borderTopColor,box:box(badge),hidden:badge.getAttribute('aria-hidden')}:null,mark:box(mark),svg:box(mark.querySelector('svg')),color:getComputedStyle(mark).color,title:box(row(id).querySelector('.thread-title')),rowBox:box(row(id))}};
+      (async()=>{const out={};try{
+        flushSync(()=>root.render(<NativeWorkspace snapshot={base} draftThreads={new Set()} onEditLabels={()=>{}} onCreateProject={()=>{}} onProjectOptions={()=>{}} onSettings={()=>{}} overlayOpen={false}/>));await tick(60);
+        out.untilClock=(d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'))(new Date(until*1000));
+        for(const id of ['on','off','paused','bare','plain'])out[id]=read(id);
+        out.endingBefore=read('ending').cls;await tick(900);out.endingAfter=read('ending');
+        out.recents=[...document.querySelectorAll('#sidebar-recents-list .tree-thread')].map(b=>[b.dataset.threadId,b.querySelector('.thread-external')?.getAttribute('aria-label')??null]);
+        // The state changes on the row: the mark follows.
+        flushSync(()=>root.render(<NativeWorkspace snapshot={{...base,revision:2,threads:[t('on','TG · James',{external:auto('off')}),...threads.slice(1)]}} draftThreads={new Set()} onEditLabels={()=>{}} onCreateProject={()=>{}} onProjectOptions={()=>{}} onSettings={()=>{}} overlayOpen={false}/>));await tick(60);
+        out.changed=read('on').label;
+      }catch(error){out.error=String(error&&error.stack||error)}
+      document.getElementById('results').textContent=JSON.stringify(out);})();
+    ` }, bundle: true, minify: true, platform: 'browser', format: 'iife', write: false, define: { 'process.env.NODE_ENV': '"production"' } });
+    const css = await readFile(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
+    await writeFile(join(folder, 'bundle.js'), bundle.outputFiles[0].text);
+    const file = join(folder, 'check.html');
+    await writeFile(file, `<!doctype html><style>${css} html,body,#root{height:100%;margin:0}</style><div id="root"></div><pre id="results"></pre><script src="bundle.js"></script>`);
+    const dom = execFileSync(process.env.HERMES_TEST_CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--window-size=1400,900', '--virtual-time-budget=8000', `--user-data-dir=${join(folder, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 40000, maxBuffer: 4_000_000, stdio: ['ignore', 'pipe', 'pipe'] });
+    const raw = /<pre id="results">(.*?)<\/pre>/s.exec(dom)?.[1];
+    assert.ok(raw, 'no results');
+    const r = JSON.parse(raw.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    assert.equal(r.error, undefined, r.error);
+    if (process.env.HERMES_EXTERNAL_CHAT_DEBUG) console.log(JSON.stringify(r, null, 1));
+
+    // The text says the state; the badge colour shows it.
+    assert.equal(r.on.label, 'Telegram chat, auto-reply on'); assert.equal(r.on.badge.bg, 'rgb(35, 134, 54)');
+    assert.equal(r.off.label, 'Telegram chat, auto-reply off'); assert.equal(r.off.badge.bg, 'rgb(255, 255, 255)'); assert.match(r.off.badge.border, /^1(\.5)?px rgb\(138, 148, 163\)$/, 'a grey ring (1.5px, drawn as 1px at device pixel ratio 1)');
+    assert.equal(r.paused.label, `Telegram chat, auto-reply paused until ${r.untilClock}`); assert.equal(r.paused.badge.bg, 'rgb(183, 121, 31)');
+    for (const id of ['on', 'off', 'paused']) {
+      const m = r[id];
+      assert.equal(m.role, 'img'); assert.equal(m.badge.hidden, 'true'); assert.equal(m.color, 'rgb(34, 158, 217)', 'the plane keeps its colour');
+      assert.ok(m.badge.box.w === 7 && m.badge.box.h === 7, JSON.stringify(m.badge));
+      // The badge sits on the lower right corner of the plane, inside the row, clear of the title.
+      assert.ok(m.badge.box.right > m.svg.right && m.badge.box.left < m.svg.right && m.badge.box.bottom > m.svg.bottom && m.badge.box.top < m.svg.bottom, JSON.stringify(m));
+      assert.ok(m.badge.box.left >= m.title.right && m.badge.box.bottom <= m.rowBox.bottom && m.badge.box.right <= m.rowBox.right, JSON.stringify(m));
+    }
+    // A bridge that reports no state: the plane alone, as before. A normal Session: no mark.
+    assert.deepEqual([r.bare.label, r.bare.badge, r.bare.cls], ['Telegram chat', null, 'thread-external']);
+    assert.equal(r.plain, null);
+    // A pause that ends while the list is shown changes the mark without a new row.
+    assert.match(r.endingBefore, /thread-external-auto-paused/); assert.equal(r.endingAfter.label, 'Telegram chat, auto-reply on');
+    assert.equal(r.changed, 'Telegram chat, auto-reply off');
+    // Recents rows carry the same mark.
+    assert.deepEqual(Object.fromEntries(r.recents).off, 'Telegram chat, auto-reply off');
+    assert.equal(Object.fromEntries(r.recents).plain, null);
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
