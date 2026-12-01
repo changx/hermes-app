@@ -437,6 +437,8 @@ export interface HermesDesktopApi {
   /** Re-run this tab's latest turn (native /retry). */
   retryLatest(): Promise<void>;
   stopThread(): Promise<void>;
+  /** Bridged Sessions (docs/external-chat.md): turn the chat's auto-reply on (also ends a pause) or off. The new state arrives in the snapshot. */
+  switchAutoReply(on: boolean): Promise<void>;
   cancelQueued(receiptId: string): Promise<void>;
   answerInteraction(interactionId: string, choice: string): Promise<void>;
   answerVaultPrompt(promptId: string, answer: DesktopVaultAnswer): Promise<DesktopVaultAnswerResult>;

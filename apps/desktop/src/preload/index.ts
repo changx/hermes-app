@@ -165,6 +165,7 @@ const api: HermesDesktopApi = Object.freeze({
   exportConversation: () => ipcRenderer.invoke("desktop:export-conversation"),
   retryLatest: (): Promise<void> => ipcRenderer.invoke("desktop:retry-latest"),
   stopThread: (): Promise<void> => ipcRenderer.invoke("desktop:stop-thread"),
+  switchAutoReply: (on: boolean): Promise<void> => ipcRenderer.invoke("desktop:switch-auto-reply", on),
   cancelQueued: (receiptId: string): Promise<void> => ipcRenderer.invoke("desktop:cancel-queued", receiptId),
   answerInteraction: (interactionId: string, choice: string): Promise<void> => ipcRenderer.invoke("desktop:answer-interaction", interactionId, choice),
   answerVaultPrompt: (promptId: string, answer: DesktopVaultAnswer): Promise<DesktopVaultAnswerResult> => ipcRenderer.invoke("desktop:answer-vault-prompt", promptId, answer),

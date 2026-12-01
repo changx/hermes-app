@@ -1424,6 +1424,13 @@ export class DesktopConnectionService {
     catch { this.actionError("The running task could not be stopped. It may have already finished."); }
   }
 
+  /** Auto-reply switch of a bridged Session (docs/external-chat.md). The bridge writes the new state to the Thread row. */
+  async switchAutoReply(on: boolean, threadId = this.selectedThreadId): Promise<void> {
+    if (!threadId) return;
+    try { await this.requireClient().switchAutoReply(threadId, on, `sw_${randomUUID()}`); }
+    catch { this.actionError("Auto-reply could not be changed. Try again."); }
+  }
+
   async cancelQueued(receiptId: string, threadId = this.selectedThreadId): Promise<void> {
     if (!threadId || this.client?.receipts.get(receiptId)?.thread_id !== threadId) return;
     try { await this.client.cancelQueued(threadId, receiptId); }

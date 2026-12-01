@@ -27,7 +27,7 @@ import { setSessionTodo } from './todo-toggle';
 import { VaultPromptCard } from './vault-prompt-card';
 import type { DesktopAttachment, DesktopMessage, DesktopSnapshot, DesktopThread } from "../shared/desktop-api";
 import { SideMark, useSideChats } from './side-chats';
-import { externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
+import { autoReplySwitch, externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
 import { onReplyRequest } from './reply-request';
 import { MessageIcon } from './message-toolbar';
 import { ATTACHMENT_SIZE_RULE } from "../shared/attachment-input";
@@ -394,6 +394,27 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   const target = useMemo(() => thread?.external && !thread.sideOf && snapshot.sidePanel !== true ? externalTarget(thread.external, thread.title) : undefined, [thread?.external, thread?.sideOf, thread?.title, snapshot.sidePanel]);
   const online = snapshot.connectionState === "online";
   const active = online && snapshot.interactions.length === 0 && !snapshot.vaultPrompts?.length;
+  // The chat's auto-reply (docs/external-chat.md): the bridge keeps the state on the Thread; a press asks it to switch.
+  const auto = target ? thread?.external?.auto_reply : undefined;
+  const autoKey = auto ? `${threadId}:${auto.state}:${auto.paused_until ?? ''}` : '';
+  const [clock, setClock] = useState(0);
+  const autoSwitch = useMemo(() => auto ? autoReplySwitch(auto, Date.now() / 1000) : undefined, [autoKey, clock]);
+  // A pause ends by time, without a new row: draw again at that moment.
+  useEffect(() => {
+    if (autoSwitch?.endsIn === undefined) return;
+    const timer = setTimeout(() => setClock(value => value + 1), Math.min(autoSwitch.endsIn * 1000 + 250, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [autoSwitch]);
+  // After a press the button waits for the new state on the Thread row (at most a few seconds).
+  const [switching, setSwitching] = useState('');
+  useEffect(() => { if (switching && switching !== autoKey) setSwitching(''); }, [switching, autoKey]);
+  const switchAuto = () => {
+    if (!autoSwitch || switching) return;
+    const pressed = autoKey; setSwitching(pressed);
+    const release = () => setTimeout(() => { if (mounted.current) setSwitching(value => value === pressed ? '' : value); }, 4000);
+    void window.hermesDesktop.switchAutoReply(autoSwitch.next === 'on').then(release, () => { if (mounted.current) setSwitching(''); });
+  };
+  const autoHint = autoSwitch ? `${autoSwitch.status} Click to ${autoSwitch.action}.` : '';
   return <footer className="composer" aria-label="Message composer" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) safely(attach([...event.dataTransfer.files])); }}>
     {(error || rejected?.sendError) && <p role="alert">{error || rejected?.sendError}</p>}
     {running ? <div className="running-row">
@@ -410,6 +431,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
       <div className="composer-toolbar" ref={toolbar}>
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
         {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}
+        {autoSwitch && <button type="button" className={`composer-auto composer-auto-${autoSwitch.mode}`} aria-pressed={autoSwitch.mode === 'on' ? true : autoSwitch.mode === 'off' ? false : 'mixed'} aria-label={autoHint} data-tooltip={autoHint} disabled={!online || !!switching} aria-busy={!!switching} onClick={switchAuto}><span className="composer-auto-dot" aria-hidden="true" /><span className="composer-auto-label">{autoSwitch.label}</span>{autoSwitch.until ? <span className="composer-auto-until">{autoSwitch.until}</span> : null}</button>}
         <button type="button" className="send-button" aria-label="Send message" title={target ? `Send ${target.label.replace(/^To /, 'to ')}` : "Send message"} onClick={() => safely(submit())} disabled={!threadId || busy || (!text.trim() && !attachments.length)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
       </div>
     </div>
