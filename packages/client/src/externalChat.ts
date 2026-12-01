@@ -8,8 +8,25 @@
  * No imports: tests load this file directly.
  */
 
+/**
+ * Automatic handling of the chat by the bridge (plugin `thread_external_auto_reply`): its state and the two
+ * commands that switch it. `paused_until` is a Unix time in seconds; a time in the past means "not paused".
+ */
+export type ExternalAutoReply = Readonly<{ state: 'on' | 'off'; paused_until?: number; on_command: string; off_command: string }>;
+
 /** The outside chat of a bridged Thread (plugin `thread_external`). */
-export type ThreadExternal = Readonly<{ source: string; account: string; chat_id: string; chat_kind: 'dm' | 'group' }>;
+export type ThreadExternal = Readonly<{ source: string; account: string; chat_id: string; chat_kind: 'dm' | 'group'; auto_reply?: ExternalAutoReply }>;
+
+const SWITCH_COMMAND = /^\/[a-z][a-z0-9_-]{0,31}(?: [\x21-\x7e]{1,32}){0,3}$/;
+/** `auto_reply` of a binding. A malformed value gives `undefined`: the Thread stays bridged, without the switch. */
+export function parseAutoReply(value: unknown): ExternalAutoReply | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const { state, paused_until, on_command, off_command } = value as Record<string, unknown>;
+  if (state !== 'on' && state !== 'off') return undefined;
+  if (typeof on_command !== 'string' || typeof off_command !== 'string' || !SWITCH_COMMAND.test(on_command) || !SWITCH_COMMAND.test(off_command) || on_command === off_command) return undefined;
+  const paused = typeof paused_until === 'number' && Number.isFinite(paused_until) && paused_until > 0 ? paused_until : undefined;
+  return { state, on_command, off_command, ...(paused === undefined ? {} : { paused_until: paused }) };
+}
 
 /**
  * `external` of a Thread row. A malformed value gives `undefined`: the field only adds
@@ -22,7 +39,31 @@ export function parseThreadExternal(value: unknown): ThreadExternal | undefined 
   if (typeof account !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(account)) return undefined;
   if (typeof chat_id !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(chat_id)) return undefined;
   if (chat_kind !== 'dm' && chat_kind !== 'group') return undefined;
-  return { source, account, chat_id, chat_kind };
+  const auto_reply = parseAutoReply((value as Record<string, unknown>).auto_reply);
+  return { source, account, chat_id, chat_kind, ...(auto_reply ? { auto_reply } : {}) };
+}
+
+/** What the auto-reply switch of a bridged Thread shows. */
+export type AutoReplySwitch = Readonly<{
+  /** `paused`: on, but the user sent a message to the chat and the bridge waits. */ mode: 'on' | 'off' | 'paused';
+  /** Short visible state, for example "Auto-reply on". */ label: string;
+  /** Visible end of a pause, for example "until 22:56". */ until?: string;
+  /** One sentence that states the present state. */ status: string;
+  /** What a press does, to follow "Click to " or "Tap to ". */ action: string;
+  /** The state a press asks for: on also ends a pause. */ next: 'on' | 'off';
+  /** Seconds until a pause ends (the display then changes by itself). */ endsIn?: number;
+}>;
+
+const clockTime = (seconds: number): string => { const d = new Date(seconds * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+/** The switch for `auto` at the time `now` (Unix seconds). `clock` formats the end of a pause in local time. */
+export function autoReplySwitch(auto: ExternalAutoReply, now: number, clock: (seconds: number) => string = clockTime): AutoReplySwitch {
+  if (auto.state === 'off') return { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action: 'turn auto-reply on', next: 'on' };
+  if (auto.paused_until !== undefined && auto.paused_until > now) {
+    const until = `until ${clock(auto.paused_until)}`;
+    return { mode: 'paused', label: 'Auto-reply paused', until, status: `Auto-reply is paused ${until}, because you sent a message to this chat.`, action: 'resume auto-reply now', next: 'on', endsIn: auto.paused_until - now };
+  }
+  return { mode: 'on', label: 'Auto-reply on', status: 'Auto-reply is on. The agent handles new messages in this chat.', action: 'turn auto-reply off', next: 'off' };
 }
 
 const SERVICES: Readonly<Record<string, string>> = { telegram: 'Telegram' };

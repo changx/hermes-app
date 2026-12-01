@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { HermesClient, parseThreadExternal, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
+import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
 const bundle = await build({ entryPoints: [new URL('../src/liveProtocol.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { parseCatalogue } = module.exports;
@@ -35,6 +35,66 @@ test('Thread rows carry the binding: getThread, catalogue rows and the directory
   const page = parseCatalogue({ items: [{ kind: 'session', value: { ...thread, running: false } }, { kind: 'session', value: { ...thread, id: 'th_plain', running: false, external: 'bad' } }], next_after: null });
   assert.deepEqual(page.items[0].value.external, binding);
   assert.equal('external' in page.items[1].value, false);
+});
+
+const auto = { state: 'on', on_command: '/tg-reply on', off_command: '/tg-reply off' };
+
+test('auto-reply state: a valid value is kept; a malformed value leaves the Thread bridged without the switch', () => {
+  assert.deepEqual(parseAutoReply(auto), auto);
+  assert.deepEqual(parseAutoReply({ ...auto, state: 'off', paused_until: 1796108203, extra: 1 }), { ...auto, state: 'off', paused_until: 1796108203 });
+  assert.deepEqual(parseAutoReply({ ...auto, paused_until: null }), auto);
+  for (const bad of [undefined, null, 'on', [], {}, { ...auto, state: 'paused' }, { ...auto, on_command: 'tg-reply on' }, { ...auto, on_command: '/tg-reply on\n/model x' },
+    { ...auto, off_command: '/tg-reply on' }, { ...auto, off_command: 5 }, { ...auto, on_command: '/tg-reply a b c d' }])
+    assert.equal(parseAutoReply(bad), undefined);
+  assert.deepEqual(parseAutoReply({ ...auto, paused_until: '1796108203' }), auto, 'a bad pause time is dropped, the switch stays');
+  assert.deepEqual(parseThreadExternal({ ...binding, auto_reply: auto }), { ...binding, auto_reply: auto });
+  assert.deepEqual(parseThreadExternal({ ...binding, auto_reply: { state: 'x' } }), binding);
+});
+
+test('auto-reply switch: on, off, paused and a pause that ended', () => {
+  const clock = seconds => `T${seconds}`;
+  assert.deepEqual(autoReplySwitch(auto, 100, clock), { mode: 'on', label: 'Auto-reply on', status: 'Auto-reply is on. The agent handles new messages in this chat.', action: 'turn auto-reply off', next: 'off' });
+  assert.deepEqual(autoReplySwitch({ ...auto, state: 'off' }, 100, clock), { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action: 'turn auto-reply on', next: 'on' });
+  assert.deepEqual(autoReplySwitch({ ...auto, paused_until: 1900 }, 100, clock), { mode: 'paused', label: 'Auto-reply paused', until: 'until T1900',
+    status: 'Auto-reply is paused until T1900, because you sent a message to this chat.', action: 'resume auto-reply now', next: 'on', endsIn: 1800 });
+  assert.equal(autoReplySwitch({ ...auto, paused_until: 1900 }, 1900, clock).mode, 'on', 'the pause ends at its time without a new row');
+  assert.equal(autoReplySwitch({ ...auto, state: 'off', paused_until: 1900 }, 100, clock).mode, 'off', 'off is never shown as paused');
+  assert.match(autoReplySwitch({ ...auto, paused_until: 1796108203 }, 1796108000).until, /^until \d\d:\d\d$/);
+});
+
+test('the switch submits the declared command hidden and waits until it ran; the state arrives on the Thread row', async () => {
+  const thread = { id: 'th_tg0001', project_id: 'p_one', title: 'TG · James', archived: false, external: { ...binding, auto_reply: auto } };
+  const requests = []; let row = thread, polls = 0, replies = ['✓ 已更新：自动处理 关闭'];
+  const sdk = new HermesClient({ token: () => 't', socket: { connect: async () => { throw Error('no socket'); } },
+    http: { request: async (method, path, _token, body) => {
+      if (path === '/v1/capabilities') return { status: 200, body: { protocol: 1, thread_external: true } };
+      requests.push([method, path, body]);
+      if (method === 'POST') return { status: 202, body: { receipt: { id: 'rc_1', client_message_id: body.client_message_id, thread_id: 'th_tg0001', state: 'running', durable: true, hidden: true } } };
+      if (path === '/v1/receipts/rc_1') return { status: 200, body: { receipt: { id: 'rc_1', state: ++polls < 2 ? 'running' : 'completed', hidden: true, replies } } };
+      return { status: 200, body: { thread: row } };
+    } } });
+  await sdk.capabilities();
+  await assert.rejects(sdk.switchAutoReply('th_tg0001', false, 'sw_1'), ProtocolError, 'an unknown Thread has no switch');
+  assert.deepEqual(requests, []);
+  await sdk.getThread('th_tg0001'); requests.length = 0;
+  await sdk.switchAutoReply('th_tg0001', false, 'sw_1');
+  assert.deepEqual(requests[0], ['POST', '/v1/threads/th_tg0001/messages', { client_message_id: 'sw_1', text: '/tg-reply off', automated: true, hidden: true }]);
+  assert.deepEqual(requests.slice(1).map(([method, path]) => [method, path]), [['GET', '/v1/receipts/rc_1'], ['GET', '/v1/receipts/rc_1']]);
+  assert.equal(sdk.receipts.has('rc_1'), false, 'the switch is not a message of the Session');
+  // The bridge wrote the new state: the row carries it.
+  row = { ...thread, external: { ...binding, auto_reply: { ...auto, state: 'off' } } }; await sdk.getThread('th_tg0001');
+  assert.equal(sdk.threads.get('th_tg0001').external.auto_reply.state, 'off');
+  requests.length = 0; polls = 5;
+  await sdk.switchAutoReply('th_tg0001', true, 'sw_2');
+  assert.equal(requests[0][2].text, '/tg-reply on');
+  // The bridge could not change the state.
+  replies = ['✗ 设置失败：daemon is not running']; polls = 5;
+  await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'sw_3'), /switch refused/);
+  await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'bad id'), /invalid switch/);
+  // A binding without the state: no switch.
+  row = thread && { ...thread, external: binding }; await sdk.getThread('th_tg0001'); requests.length = 0;
+  await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'sw_4'), /invalid switch/);
+  assert.deepEqual(requests, []);
 });
 
 test('composer target: the chat name, the service and the account', () => {

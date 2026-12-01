@@ -18,7 +18,7 @@ export { threadModelOptions, threadModelLabel, threadModelKey, threadModelReques
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
 import { parseThreadExternal, type ThreadExternal } from './externalChat';
-export { parseThreadExternal, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
+export { parseThreadExternal, parseAutoReply, autoReplySwitch, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type AutoReplySwitch, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
 export type { ConditionalHeaders, WorkspaceApi, WorkspaceState, WorkspaceEntry, WorkspacePage, AgentsDocument, ChannelAttachmentPage } from './workspace';
@@ -675,6 +675,26 @@ export class HermesClient {
   async importVaultCsv(csv:string):Promise<VaultImportResult> {if(csv.length>VAULT_IMPORT_MAX_BYTES)throw new Error('vault import file is too large');const x=await this.call('POST','/v1/vault/import',{csv});const n=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:0;const s=obj(x.skipped);return {added:n(x.added),updated:n(x.updated),unchanged:n(x.unchanged),otp_skipped:n(x.otp_skipped),skipped:{not_login:n(s.not_login),no_website:n(s.no_website),no_username:n(s.no_username),no_password:n(s.no_password)}}}
   /** A 400 (a value the server cannot use, e.g. a bad authenticator key) keeps the prompt open so the user can fix it. */
   async answerVaultPrompt(item:VaultPrompt,answer:VaultPromptAnswer):Promise<void> {try{await this.call('POST','/v1/threads/'+idPath(item.thread_id)+'/vault-prompts/'+idPath(item.id)+'/answer',{generation:item.generation,...answer})}catch(error){if(error instanceof HttpError&&error.status===400)throw error;if(this.vaultPrompts.delete(item.id))this.changed();throw error}if(this.vaultPrompts.delete(item.id))this.changed()}
+  /**
+   * The auto-reply switch of a bridged Thread (docs/external-chat.md). Submits the command that the bridge declared
+   * for `on` or `off` as a hidden automated input, so the switch leaves no rows in the mirrored chat, and waits until
+   * it ran. The new state arrives on the Thread row. `requestId` makes a retry of the same press safe.
+   */
+  async switchAutoReply(threadId: string, on: boolean, requestId: string, signal?: AbortSignal): Promise<void> {
+    const auto = this.threads.get(threadId)?.external?.auto_reply;
+    if (!auto || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid switch');
+    const sent = await this.call('POST','/v1/threads/'+idPath(threadId)+'/messages',{client_message_id:requestId,text:on?auto.on_command:auto.off_command,automated:true,hidden:true},signal);
+    // Not a message of the conversation: the receipt is read here and never stored with the Session's receipts.
+    let receipt = obj(sent.receipt); const id = str(receipt.id);
+    for (let tries = 0; (receipt.state === 'queued' || receipt.state === 'running' || receipt.state === 'received') && tries < 60; tries++) {
+      await new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, 250); signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason ?? new Error('aborted')); }, { once: true }); });
+      receipt = obj((await this.call('GET','/v1/receipts/'+idPath(id),undefined,signal)).receipt);
+    }
+    if (receipt.state !== 'completed') throw new ProtocolError('switch did not complete');
+    const reply = Array.isArray(receipt.replies) ? receipt.replies.find((value): value is string => typeof value === 'string') : undefined;
+    // The bridge's command answers with a line that starts with ✗ when it could not change the state.
+    if (reply?.trimStart().startsWith('✗')) throw new ProtocolError('switch refused');
+  }
   async stop(threadId:string):Promise<boolean> {const x=await this.call('POST','/v1/threads/'+idPath(threadId)+'/stop',{});return x.stopped===true}
   async cancelQueued(threadId:string,receiptId:string):Promise<Receipt> {const x=await this.call('POST','/v1/threads/'+idPath(threadId)+'/receipts/'+idPath(receiptId)+'/cancel',{});const r=validReceipt(x.receipt);this.storeReceipt(r);return r}
   async upload(threadId:string,name:string,bytes:Uint8Array,signal?:AbortSignal):Promise<Attachment> {if(!this.options.http.upload)throw new ProtocolError('binary upload unavailable');const reply=await bounded(s=>this.options.http.upload!('/v1/threads/'+idPath(threadId)+'/attachments',this.token(),name,bytes,s),transferTimeout(this.options.requestTimeoutMs,bytes.byteLength),signal);return this.uploaded(threadId,reply)}
