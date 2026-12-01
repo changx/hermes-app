@@ -116,7 +116,7 @@ Side chat 解决这个问题：
 
 ### 6. 外部聊天的安全
 
-适用于 tg-userbot v2（2026-11-30 发布；设计见 /opt/projects/jamie/tg-userbot/docs/design.md 第 10 节）。
+适用于 tg-userbot v2（2026-11-30 发布；设计见 /opt/projects/jamie/tg-userbot/docs/design.md 第 10 节）。主 Session 在客户端的显示（输入框目标、Reply、合并的发送行）见 [external-chat.md](external-chat.md)。
 
 1. 外部绑定在主 Thread 上（`external`：来源、账号、聊天 ID、类型）。Side chat 没有自己的绑定，通过源 Thread 找到对应的聊天。TG 新消息只写入主 Thread。
 2. 主 Thread 是 Telegram 客户端，不运行 agent。在主 Thread 输入的普通文本直接发到 Telegram。

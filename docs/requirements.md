@@ -208,3 +208,5 @@ Hermes 实现项目结构、存储、历史维护、公共提示与运行管理�
 不重写 Agent，不模拟 Discord 服务或协议，不构建完整社交/角色/语音房体系。Web 演示不是独立手机 App 的替代交付。不因项目初始化自动开展生产部署。
 
 2026-10-28 Jamie 确认：Agent 发出的 HTML 附件在桌面和手机都按网页打开，页面引用的图片和视频一起加载。服务端只给相对路径 `site_path`，客户端用当前连接的服务地址补全，不依赖服务端配置公开地址。桌面 Preview 在侧栏打开页面，Open externally 用默认浏览器打开，Save 仍保存 HTML 文件；手机点按用系统浏览器打开。见 [In-app file preview](file-preview.md#agent-web-pages-html-attachments-open-as-a-site-2026-10-28)。
+
+2026-11-30 Jamie 确认：桥接的 Session（tg-userbot 的 Telegram 聊天）在客户端做四项：输入框显示目标聊天和账号；Session 行有标记；聊天消息可以 Reply（输入框得到 `#编号 ` 前缀）；发出的一条消息只显示一行。规则见 [external-chat.md](external-chat.md)。
