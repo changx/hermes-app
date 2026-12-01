@@ -17,14 +17,16 @@ export type { SessionTextHit, SessionTextPage, SessionTextRefinement } from './s
 export { threadModelOptions, threadModelLabel, threadModelKey, threadModelRequest, threadModelSwitchCommand, type ThreadModelOption } from './threadModel';
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
+import { parseThreadExternal, type ThreadExternal } from './externalChat';
+export { parseThreadExternal, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
 export type { ConditionalHeaders, WorkspaceApi, WorkspaceState, WorkspaceEntry, WorkspacePage, AgentsDocument, ChannelAttachmentPage } from './workspace';
 export type ReceiptState = 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown' | 'received';
 export type ReceiptProcessing = 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown' | null;
 export interface Receipt { id: string; client_message_id: string; thread_id: string; state: ReceiptState; durable: true; version?: number; ref_seq?: number; admission?: 'followup'; handed_off?: true; processing?: ReceiptProcessing; feedback?: string }
-export interface Thread { id: string; project_id: string; title: string; title_alphabet?: string; archived: number | boolean; markers?: string[]; markers_updated_at?: number; /** Side chats only (docs/side-chat.md). */ side_of?: SideOf; [key: string]: unknown }
-export interface ThreadSummary { id: string; project_id: string; title: string; title_alphabet?: string; archived: number | boolean; markers?: string[]; markers_updated_at?: number; running?: boolean; completed_unread?: boolean; result_version?: number; result_ref?: number; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: SideOf }
+export interface Thread { id: string; project_id: string; title: string; title_alphabet?: string; archived: number | boolean; markers?: string[]; markers_updated_at?: number; /** Side chats only (docs/side-chat.md). */ side_of?: SideOf; /** Bridged Threads only (docs/external-chat.md). */ external?: ThreadExternal; [key: string]: unknown }
+export interface ThreadSummary { id: string; project_id: string; title: string; title_alphabet?: string; archived: number | boolean; markers?: string[]; markers_updated_at?: number; running?: boolean; completed_unread?: boolean; result_version?: number; result_ref?: number; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: SideOf; external?: ThreadExternal }
 export interface Channel { id: string; name: string; description?: string; /** Server folder bound as the Channel primary path; null when none. */ bound_primary_path?: string | null; [key: string]: unknown }
 /** Patch for updateChannel. primary_path: a string binds, null unbinds, omitted keeps the current binding. */
 export interface ChannelPatch { name?: string; description?: string; primary_path?: string | null }
@@ -159,6 +161,7 @@ const validReceipt = (v: unknown): Receipt => {
 };
 const validThread = (v: unknown): Thread => { const x = obj(v); str(x.id); str(x.project_id); str(x.title); if (typeof x.archived !== 'boolean' && x.archived !== 0 && x.archived !== 1) throw new ProtocolError('invalid thread');
   if (x.side_of !== undefined) { try { const side = parseSideOf(x.side_of); if (side) x.side_of = side; else delete x.side_of; } catch { throw new ProtocolError('invalid thread'); } }
+  if (x.external !== undefined) { const external = parseThreadExternal(x.external); if (external) x.external = external; else delete x.external; }
   return x as unknown as Thread };
 
 const validChannel = (v: unknown): Channel => { const x = obj(v); str(x.id); str(x.name); return x as unknown as Channel };
@@ -360,7 +363,10 @@ export class HermesClient {
     const key = 'thread:'+thread.id;
     if (epoch!==this.projectionEpoch || seq < (this.entitySequence.get(key) || 0)) return;
     if (directory && thread.archived) this.threads.delete(thread.id);
-    else { const old = this.threads.get(thread.id); this.threads.set(thread.id,{...old,...thread,...(old?.last_message_at!==undefined?{last_message_at:old.last_message_at}:{})}); }
+    else { const old = this.threads.get(thread.id), next = {...old,...thread,...(old?.last_message_at!==undefined?{last_message_at:old.last_message_at}:{})};
+      // A full Thread row without `external` is not bridged (any more).
+      if (thread.external === undefined) delete next.external;
+      this.threads.set(thread.id,next); }
     this.entitySequence.set(key,seq); if (directory) this.directoryAdopted(key); this.changed();
   }
   // Only batch synchronous projection commits, never hold UI notifications

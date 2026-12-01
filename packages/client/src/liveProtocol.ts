@@ -1,6 +1,7 @@
 import type { Channel } from './index';
 import { parseLabelMetadata } from './sessionLabels';
 import { parseSideOf, type SideOf } from './sideChats';
+import { parseThreadExternal, type ThreadExternal } from './externalChat';
 
 /** Directory metadata and shared completed-result marker only. No counts or bodies. */
 export interface SessionDirectoryItem {
@@ -22,6 +23,8 @@ export interface SessionDirectoryItem {
   participated?: boolean;
   /** Side chats only: the source Thread and anchor message (docs/side-chat.md). */
   side_of?: SideOf;
+  /** Bridged Threads only: the outside chat (docs/external-chat.md). */
+  external?: ThreadExternal;
 }
 export type CatalogueItem = {kind:'channel';value:Channel}|{kind:'session';value:SessionDirectoryItem};
 export interface CataloguePage {items:CatalogueItem[];next_after:string|null}
@@ -81,6 +84,7 @@ function parseSession(raw:unknown):SessionDirectoryItem{
   }
   if(entry.participated!==undefined)result.participated=bool(entry.participated);
   if(entry.side_of!==undefined){try{const side=parseSideOf(entry.side_of);if(side)result.side_of=side}catch{throw new LiveProtocolError()}}
+  {const external=parseThreadExternal(entry.external);if(external)result.external=external}
   if(entry.last_message_at!==undefined){
     if(typeof entry.last_message_at!=='number'||!Number.isFinite(entry.last_message_at)||entry.last_message_at<0)throw new LiveProtocolError();
     result.last_message_at=entry.last_message_at;
