@@ -102,3 +102,18 @@ Jamie 在 2026-11-30 确认做四项：
 - 桌面：`apps/desktop/tests/external-chat-ui.test.mjs`（Chromium，生产组件）：输入框目标的文字和位置、合并后的行、Reply（单条、多条菜单、替换前缀、不发送）、未读结果在输入行确认、普通 Session 不变、side chat 不显示目标、侧边栏标记和标题对齐。
 - 手机：`tests/external-chat.test.mjs`、`message-toolbar.test.mjs`、`session-entry-composer.test.mjs`、`router-lifecycle.test.mjs` 中的新项。
 - 没有做：Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的 Reply 和合并。
+
+## 发布记录
+
+### 2026-11-30（Jamie「合并发布」）
+
+- **提交：** `c2e30cb`（共享 client）、`1b57ab7`（桌面）、`096b70b`（手机）、`2fe8623` 和 `ebcd488`（桌面测试）、`8c6213a`（依赖修复）。`main` 在 `34486bd`，tag `v0.1.151`。
+- **服务器：** 没有改动。绑定由插件 v0.2.71 提供，发布前已经生效。
+- **手机（Expo Go）：** 运行目录快进到 `285ee21`，`hermes-app-expo.service` 重启（PID 1354010 → 745061）。公开的 iOS 和 Android bundle 中 `Sent as message`、`composer-target`、`paperplane.fill` 各从 0 变为 1。Gateway PID 没有变（616657）。
+- **TestFlight：** 没有新的构建，构建号不变。iOS update `8b26520e-8ead-499a-ad70-7cc932b98bd9`，runtime `b32a4b59…`（不变），提交 `285ee21`，bundle 13933968 字节。manifest 返回 200 和这个 id，带 `expo-signature`；bundle 返回 200，SHA-256 与记录一致，其中有上面三个标记。已安装的 App 在下一次冷启动时下载。写这条记录时，服务日志中还没有设备的请求。
+- **桌面：** `v0.1.151`，Mac mini 用 `scripts/macmini-desktop-release.sh` 构建并发布（`Hermes-0.1.151-macOS-arm64.dmg` + `.sha256`，非草稿）。Mac mini 上的检查：344 项，276 通过，0 失败，68 跳过；`npm audit` 0。签名：`Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `30d55347-8c84-4362-8f52-66157705be1c`，`"status":"Accepted"`；`The staple and validate action worked!`；DMG 和挂载后的 App 都是 `accepted`、`source=Notarized Developer ID`。日志中的 12 行 `App code SHA-256` 与本机在该 tag 上构建的 `dist/` 全部一致。从 Release 下载的 DMG 通过 `sha256sum -c`，并与 Mac mini 构建的文件相同。桌面更新地址对 0.1.149 返回 0.1.151。
+- **v0.1.150 没有 Release：** tag `v0.1.150`（`285ee21`）已推送，构建停在 `npm audit`：`GHSA-qxr8-q827-836c`（glob 13.0.5–14.0.5，2026-12-01T01:39Z 公布）。它经 `@electron/packager` → `@electron/asar` 引入，只在打包时使用。`8c6213a` 把 override 改为 glob 14.0.6、minimatch 11.0.5，随后发布 v0.1.151。手机部分已在 `285ee21` 发布；之后的三个提交不改 `apps/mobile`、`packages/client`、`assets`。
+- **v0.1.151 构建了三次：** 第一次签名失败（`A timestamp was expected but was not found`，连不上 Apple 时间戳服务）；第二次公证失败（`HTTPClientError.connectTimeout`）；第三次通过。代码没有改动，tag 没有移动。
+- **本机测试：** 发布前完整运行，候选 344 项，335 通过，9 失败；基线 `88bd2d8` 343 项，333 通过，10 失败。候选没有基线之外的失败。失败的是本机 Chromium/Electron 环境项。`native-electron`（`native view tracks drag`）在本机不稳定：候选单独运行 8 次失败 3 次，基线 `88bd2d8` 单独运行 8 次失败 2 次，移走 glob 和 minimatch 后 4 次失败 2 次。
+- **回滚：** 桌面装回 v0.1.149。手机：`git revert` `096b70b`、`1b57ab7`、`c2e30cb` 后重启 Expo；iOS 用 `publish.mjs rollback --runtime b32a4b59c09764da6bb60618bb3513d46fe43d86 --to 1a7e80e0-c312-4c08-98db-bf315bda7d49`（上一个 update）。
+- **没有做：** Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的 Reply 和合并。
