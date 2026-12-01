@@ -54,6 +54,7 @@ test('Chromium: bridged Session composer target, merged sent rows, Reply and the
         // 1. A bridged Session.
         flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,threads:[t('t','TG · James',{external,completedUnread:true,resultVersion:7,resultRef:4}),base.threads[1],base.threads[2]]}}/>));await tick(60);
         out.bridged=page();
+        { const list=document.querySelector('.message-list'); out.atEnd=list.scrollHeight-list.scrollTop-list.clientHeight<=2; out.scrolls=list.scrollHeight>list.clientHeight; }
         out.refs=[...document.querySelectorAll('.message')].map(m=>m.dataset.resultRef);
         const bar=document.querySelector('.composer-toolbar');
         out.layout={attach:box(bar.querySelector('.attach-button')),target:box(bar.querySelector('.composer-target')),send:box(bar.querySelector('.send-button')),bar:box(bar),icon:box(bar.querySelector('.composer-target svg')),
@@ -68,9 +69,14 @@ test('Chromium: bridged Session composer target, merged sent rows, Reply and the
         out.reply2=field.value;out.menuPopup=bars()[0].querySelector('[aria-label="Reply"]').getAttribute('aria-haspopup');
         out.cursor=[field.selectionStart,field.value.length];
         out.unreadBefore=calls.filter(c=>c[0]==='read').length;document.querySelector('.message-list').scrollTop=0;window.dispatchEvent(new Event('focus'));await tick(20);out.unread=calls.filter(c=>c[0]==='read');out.focused=document.hasFocus()&&document.visibilityState==='visible';
+        // A search result that is the returned line (ref 4) opens at its sent row.
+        flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,focusMessage:{refSeq:4,version:1}}}/>));await tick(60);
+        out.focusBridged=[...document.querySelectorAll('.message-focused')].map(m=>m.dataset.resultRef);
         // 2. The same rows in a normal Session stay as they are.
         flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,selectedThreadId:'n'}}/>));await tick(40);
         out.normal=page();
+        flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,selectedThreadId:'n',focusMessage:{refSeq:4,version:2}}}/>));await tick(60);
+        out.focusNormal=[...document.querySelectorAll('.message-focused')].map(m=>m.dataset.resultRef);
         // 3. A side chat of a bridged Session talks to the agent.
         flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,selectedThreadId:'s1',sidePanel:true,messages:[msg('u','user','怎么回？',{refSeq:1}),chat('r',2,'#40 ← James: quoted in a reply')]}}/>));await tick(40);
         out.side=page();
@@ -130,12 +136,16 @@ test('Chromium: bridged Session composer target, merged sent rows, Reply and the
     // The unread result is the returned line (ref 4), which is not shown: it counts as read at its sent row.
     if (r.focused) assert.deepEqual(r.unread, [['read', 't', 7, 4]]);
 
+    assert.equal(r.atEnd, true, 'the Session opens at its latest message');
+    assert.deepEqual(r.focusBridged, ['2'], 'a row that is not shown is found at its sent row');
+
     // 2. A normal Session: nothing changes.
     assert.equal(r.normal.target, null); assert.equal(r.normal.placeholder, 'Message Hermes'); assert.equal(r.normal.sendTitle, 'Send message');
     assert.equal(r.normal.texts.length, 9); assert.deepEqual(r.normal.sent, []);
     assert.ok(r.normal.texts.some(text => text.includes('✓ 已发送 #39')));
     assert.equal(r.normal.toolbars.flat().includes('Reply'), false);
     assert.equal(r.normal.toolbars.flat().includes('Retry'), false, 'the last row is a command answer');
+    assert.deepEqual(r.focusNormal, ['4']);
 
     // 3. A side chat of a bridged Session: the agent's composer, no Reply.
     assert.equal(r.side.target, null); assert.equal(r.side.placeholder, 'Message Hermes');
