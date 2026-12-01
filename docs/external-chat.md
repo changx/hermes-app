@@ -151,3 +151,19 @@ Jamie 在 2026-11-30 确认做四项：
 - **本机测试：** 发布前完整运行，候选 344 项，335 通过，9 失败；基线 `88bd2d8` 343 项，333 通过，10 失败。候选没有基线之外的失败。失败的是本机 Chromium/Electron 环境项。`native-electron`（`native view tracks drag`）在本机不稳定：候选单独运行 8 次失败 3 次，基线 `88bd2d8` 单独运行 8 次失败 2 次，移走 glob 和 minimatch 后 4 次失败 2 次。
 - **回滚：** 桌面装回 v0.1.149。手机：`git revert` `096b70b`、`1b57ab7`、`c2e30cb` 后重启 Expo；iOS 用 `publish.mjs rollback --runtime b32a4b59c09764da6bb60618bb3513d46fe43d86 --to 1a7e80e0-c312-4c08-98db-bf315bda7d49`（上一个 update）。
 - **没有做：** Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的 Reply 和合并。
+
+### 2026-11-30 自动回复开关（Jamie「合并发布」）
+
+- **插件：** hermes-app-plugin `v0.2.72`（`b85d1f6`）。`current` 指向 `releases/0.2.72`，涉及 emma、hermes-app-dev、jamie、nan、space、wangyu。Gateway 重启后生效；重启前运行的仍是 0.2.71，客户端不显示按钮。
+- **tg-userbot：** `master` `ef01be0`，两个 daemon（`jamie--jacob`、`space--nan`）在 23:34 PST 重启。App 有 capability `thread_external_auto_reply` 后，daemon 在 10 分钟内把状态写入每个 Thread 的绑定。
+- **提交：** `b053f6f`（共享 client）、`218d25b`（桌面）、`d913b59`（手机）、`48a499b`（文档）、`f3d6248`（依赖修复）。`main` 在 `80368b3`，tag `v0.1.152`。
+- **依赖修复：** `npm audit` 报告 cross-spawn 7.0.0–7.0.6 的 GHSA-ghv9-86vm-4v8m（Windows 上的命令注入，只在打包工具链里）。锁文件升到 7.1.2，`npm audit` 为 0。`apps/mobile` 的锁文件仍是 7.0.6，没有改。
+- **桌面：** v0.1.152 在 Mac mini 构建，只发 DMG。第一次运行在 codesign 失败（`A timestamp was expected but was not found`，Apple 时间戳服务没有响应），第二次通过，代码没有变。
+  - Mac mini：345 项测试，276 通过，0 失败，69 跳过；`npm audit` 0。
+  - 签名：`Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `b094d329-42e3-45e3-bc40-ce3ecb55a850` `"status":"Accepted"`；`The staple and validate action worked!`；`source=Notarized Developer ID`。
+  - `App code SHA-256` 的 12 个 dist 文件与本机在 tag 上的构建全部相同；DMG 的 `.sha256` 校验通过。
+- **Expo：** 运行目录在 `80368b3`，`hermes-app-expo.service` PID 745061 → 993255。公开的 iOS 和 Android bundle 中 `Auto-reply paused` 0 → 1、`auto-reply-button` 0 → 1、`switchAutoReply` 0 → 4。
+- **iOS：** 签名更新 `b50b90ff-7391-4773-a608-83365bb47efc`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`。没有新的 TestFlight build；已安装的 App 在下次冷启动时下载这个更新。
+- **真实 Gateway 上的检查：** tg-userbot `tests/e2e/gateway_probe.py` 带 `HERMES_APP_SDK`，用这次发布的共享 client（`HermesClient.switchAutoReply`）和配对设备的 token，对真实 Gateway（插件 0.2.72）和真实 `Bridge` 切换：开 → 关 → 开，状态经 Thread 行返回；不存在的 Thread 被拒绝。
+- **回滚：** 桌面装回 v0.1.151；iOS `publish.mjs rollback --runtime b32a4b59… --to 8b26520e-8ead-499a-ad70-7cc932b98bd9`；插件把 `current` 指回 `releases/0.2.71` 并重启 Gateway（0.2.71 的代码能读写迁移后的库，不需要恢复数据）；tg-userbot `git checkout -B master 4eeb244` 并重启两个 daemon。
+- **没有做：** Jamie 的 Mac 和 iPhone 上的实际外观；真实账号上的切换（等 Gateway 重启）。
