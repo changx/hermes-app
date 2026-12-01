@@ -22,6 +22,7 @@ const mocks = {
   './WorkChevron': `export const WorkChevron='WorkChevron';`,
   './MessageTime': `export const MessageTime='MessageTime';`,
   './MessageToolbar': `export const MessageToolbar='MessageToolbar',MessageCopyButton='MessageCopyButton',SideMark='SideMark';`,
+  './ExternalMark': `export const ExternalMark='ExternalMark';`,
   './sessionNavigation': `const s=globalThis.__entryTest; export const useSessionNavigation=()=>({link:h=>{(s.links||(s.links=[])).push(h)},thread(){}});`,
 };
 const bundle = await build({ entryPoints: [new URL('../src/ChatTimeline.tsx', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false, external: ['react'], plugins: [{ name: 'native-test-boundary', setup(b) {
@@ -374,4 +375,36 @@ test('a composer line wrap with the keyboard open does not resize the keyboard a
     await act(async () => state.keyboardEvents.keyboardDidHide());
     assert.equal(offset(), 58, 'RN hide alone also releases the offset');
   } finally { await act(async () => root.unmount()); }
+});
+
+test('bridged session: the dock names the chat above the input card; a sent input shows its chat number by the time', async () => {
+  const target = { service: 'Telegram', name: 'James', account: 'jacob', group: false, label: 'To James on Telegram', sender: 'as jacob',
+    placeholder: 'Message James on Telegram', hint: 'Messages you send here go to James on Telegram, from the account jacob.' };
+  const sent = { key: 'local:m1', role: 'user', text: 'v2 直发测试', refSeq: 2, sentId: 39, timestamp: 1700000000, reactionSlot: true };
+  const plain = { key: 'local:m2', role: 'user', text: 'not sent yet', timestamp: 1700000001, reactionSlot: true };
+  const root = await mount({ rows: [sent, plain], composerTarget: target });
+  try {
+    const row = root.root.findByProps({ testID: 'composer-target' });
+    assert.equal(row.props.accessibilityLabel, target.hint);
+    assert.deepEqual(row.findAllByType('Text').map(node => node.props.children), ['To James on Telegram', 'as jacob']);
+    assert.equal(row.findAllByType('ExternalMark').length, 1);
+    assert.equal(root.root.findByProps({ accessibilityLabel: 'Message text' }).props.placeholder, 'Message James on Telegram');
+    // The row is in the dock, before the input card.
+    const dock = root.root.findByProps({ testID: 'composer-dock' });
+    const order = dock.findAll(node => node.props.testID === 'composer-target' || node.props.testID === 'composer-card').map(node => node.props.testID);
+    assert.deepEqual([...new Set(order)], ['composer-target', 'composer-card']);
+    const marks = root.root.findAll(node => node.props.testID === 'user-message-sent' && node.type === 'Text');
+    assert.deepEqual(marks.map(node => [node.props.children.join(''), node.props.accessibilityLabel]), [['#39', 'Sent as message 39']]);
+    // The mark sits in the time row, between Copy and the time.
+    const time = root.root.findAll(node => node.props.testID === 'user-message-time' && node.type === 'View')[0];
+    assert.deepEqual(time.props.children.flat().filter(Boolean).map(node => node.props.testID ?? node.type), ['user-message-cancel-slot', 'MessageCopyButton', 'user-message-sent', 'MessageTime']);
+    // The number arrives after the row is shown: the row draws again.
+    await act(async () => root.update(React.createElement(ChatTimeline, { ...defaults, rows: [sent, { ...plain, refSeq: 5, sentId: 40 }], composerTarget: target })));
+    assert.equal(root.root.findAll(node => node.props.testID === 'user-message-sent' && node.type === 'Text').length, 2);
+  } finally { await act(async () => root.unmount()); }
+  const normal = await mount({ rows: [plain] });
+  try {
+    assert.equal(normal.root.findAll(node => node.props.testID === 'composer-target').length, 0);
+    assert.equal(normal.root.findByProps({ accessibilityLabel: 'Message text' }).props.placeholder, 'Message…');
+  } finally { await act(async () => normal.unmount()); }
 });

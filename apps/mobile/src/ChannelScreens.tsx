@@ -10,6 +10,8 @@ import { threadPatch } from './channel-edits';
 import { MessageTime } from './MessageTime';
 import { LabelsFilter } from './SessionLabels';
 import { TodoFlag } from './TodoFlag';
+import { ExternalMark } from './ExternalMark';
+import { externalService } from '../../../packages/client/src/externalChat';
 import { setThreadTodo } from './todoToggle';
 import { confirmSessionArchive, sessionMenuActions, sessionRowProps } from './sessionMenu';
 import { hasTodo } from '../../../packages/client/src/todo';
@@ -136,10 +138,10 @@ export function ChannelScreens({ client, channelId, draftThreads, onThread, onCo
       keyboardDismissMode="on-drag" contentContainerStyle={[s.list, { paddingTop: 16 }]}
       ListHeaderComponent={<Text style={s.sectionHeading}>Sessions</Text>}
       renderItem={({ item }) => <View style={s.card}>
-        {renaming === item.id ? <><TextInput accessibilityLabel="New session name" style={s.input} value={newTitle} onChangeText={setNewTitle} editable={!busy} maxLength={200} /><View style={s.row}><Action label="Save" disabled={busy || !newTitle.trim()} onPress={() => void run(async current => { await client.updateThread(item.id, threadPatch(newTitle)); if (current()) setRenaming(null); })} /><Action label="Cancel" secondary disabled={busy} onPress={() => setRenaming(null)} /></View></> : <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}${draftThreads?.has(item.id) ? ', draft' : ''}${client.supportsSessionLabels && hasTodo(item.markers) ? ', todo' : ''}`}
+        {renaming === item.id ? <><TextInput accessibilityLabel="New session name" style={s.input} value={newTitle} onChangeText={setNewTitle} editable={!busy} maxLength={200} /><View style={s.row}><Action label="Save" disabled={busy || !newTitle.trim()} onPress={() => void run(async current => { await client.updateThread(item.id, threadPatch(newTitle)); if (current()) setRenaming(null); })} /><Action label="Cancel" secondary disabled={busy} onPress={() => setRenaming(null)} /></View></> : <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}${item.external ? `, ${externalService(item.external.source)} chat` : ''}${draftThreads?.has(item.id) ? ', draft' : ''}${client.supportsSessionLabels && hasTodo(item.markers) ? ', todo' : ''}`}
           {...sessionRowProps(item.title, sessionActions(item), Alert.alert, () => busy)}
           disabled={busy || editing || !!renaming} onPress={() => onThread(item.id)} style={s.fill}>
-          <Text style={s.heading}>{item.title}</Text><View style={s.meta}>{draftThreads?.has(item.id) && <Text accessibilityLabel="Draft" style={s.draft}>draft</Text>}<MessageTime seconds={item.last_message_at} />{item.running === true && <View accessible accessibilityRole="text" accessibilityLabel="Running" style={s.running}><View style={s.runningDot} /><Text style={s.runningText}>Running</Text></View>}{item.completed_unread && <View accessible accessibilityRole="text" accessibilityLabel="Completed, unread" style={s.unreadDot} />}{client.supportsSessionLabels && hasTodo(item.markers) && <TodoFlag />}</View>
+          <Text style={s.heading}>{item.title}</Text><View style={s.meta}>{!!item.external && <ExternalMark />}{draftThreads?.has(item.id) && <Text accessibilityLabel="Draft" style={s.draft}>draft</Text>}<MessageTime seconds={item.last_message_at} />{item.running === true && <View accessible accessibilityRole="text" accessibilityLabel="Running" style={s.running}><View style={s.runningDot} /><Text style={s.runningText}>Running</Text></View>}{item.completed_unread && <View accessible accessibilityRole="text" accessibilityLabel="Completed, unread" style={s.unreadDot} />}{client.supportsSessionLabels && hasTodo(item.markers) && <TodoFlag />}</View>
         </Pressable>}
       </View>}
       ListEmptyComponent={<Text style={s.empty}>{filtering ? 'No matching sessions.' : 'No sessions yet. Write a message below to start a conversation.'}</Text>} />

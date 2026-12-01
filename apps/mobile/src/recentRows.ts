@@ -10,7 +10,7 @@ type Directory = {
   channels: ReadonlyMap<string, { id: string; name: string }>;
   threads: ReadonlyMap<string, {
     id: string; project_id: string; title: string; title_alphabet?: string; markers?: readonly string[]; archived?: boolean | number; running?: boolean;
-    completed_unread?: boolean; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: unknown;
+    completed_unread?: boolean; last_message_at?: number; origin?: 'user' | 'automation'; participated?: boolean; side_of?: unknown; external?: { source: string };
   }>;
 };
 export type RecentSource = Readonly<{ slot: string; name: string; client: Directory | null }>;
@@ -19,6 +19,8 @@ export type RecentRow = Readonly<{
   running: boolean; completedUnread: boolean; lastMessageAt?: number;
   /** Labels, only from connections that support them. */
   markers: readonly string[]; titleAlphabet?: string;
+  /** Bridged sessions (docs/external-chat.md): the outside service, for example `telegram`. */
+  external?: string;
 }>;
 export type ChannelChoice = Readonly<{ key: string; slot: string; id: string; name: string; connectionName: string }>;
 
@@ -56,6 +58,7 @@ function listedRows(connections: readonly RecentSource[], keep: (thread: Directo
         running: thread.running === true, completedUnread: thread.completed_unread === true,
         markers: client.supportsSessionLabels ? [...(thread.markers ?? [])] : [],
         ...(thread.title_alphabet === undefined ? {} : { titleAlphabet: thread.title_alphabet }),
+        ...(thread.external?.source ? { external: thread.external.source } : {}),
         ...(thread.last_message_at === undefined ? {} : { lastMessageAt: thread.last_message_at }) });
     }
   }

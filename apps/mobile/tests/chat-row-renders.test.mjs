@@ -23,6 +23,7 @@ const mocks = {
   './WorkChevron': `export const WorkChevron='WorkChevron';`,
   './MessageTime': `export const MessageTime='MessageTime';`,
   './MessageToolbar': `export const MessageToolbar='MessageToolbar',MessageCopyButton='MessageCopyButton',SideMark='SideMark';`,
+  './ExternalMark': `export const ExternalMark='ExternalMark';`,
   './sessionNavigation': `export const useSessionNavigation=()=>({link(){},thread(){}});`,
 };
 const bundle = await build({ entryPoints: [new URL('../src/ChatTimeline.tsx', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false, external: ['react'], plugins: [{ name: 'native-test-boundary', setup(b) {

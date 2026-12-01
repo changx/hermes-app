@@ -17,6 +17,7 @@ import * as localDraftMap from '../../../packages/client/src/localDraftMap.ts';
 import * as todo from '../../../packages/client/src/todo.ts';
 import * as sideChats from '../../../packages/client/src/sideChats.ts';
 import * as composerFill from '../src/composerFill.ts';
+import * as externalChat from '../../../packages/client/src/externalChat.ts';
 
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -107,7 +108,7 @@ async function harness({ multiple = false, list = false, strict = false, product
   class Box {
     constructor(storage, _sdk, changed) { boxCount++; this.storage = storage; if (storage.connectionId === config.id) outboxChanged = changed; boxes.push(this); }
     async start() {} async stop() { this.stopped = true; } reconcile() {} setConnection() {}
-    enqueue() { return new Promise(resolve => { sendFinish = resolve; }); }
+    enqueue() { this.enqueues = (this.enqueues ?? 0) + 1; return new Promise(resolve => { sendFinish = resolve; }); }
     async retryFailed(...args) { retries.push(args); }
   }
   class ProductionOwners extends LivePageClient {
@@ -151,7 +152,7 @@ async function harness({ multiple = false, list = false, strict = false, product
     'expo-crypto': { randomUUID: () => 'synthetic-send-id', getRandomBytes: () => new Uint8Array(12), getRandomBytesAsync: async () => new Uint8Array(44) },
     'expo-clipboard': { setStringAsync: async () => {} },
     '../../../packages/client/src/sessionLinks': sessionLinks,
-    '../../../packages/client/src/todo': todo, '../../../packages/client/src/sideChats': sideChats, './composerFill': composerFill, './TodoFlag': { TodoFlag: 'TodoFlag', TODO_COLOR: '#d9480f' }, './todoToggle': { setThreadTodo: async () => '' }, './sessionHeaderItems': sessionHeaderItems,
+    '../../../packages/client/src/todo': todo, '../../../packages/client/src/sideChats': sideChats, '../../../packages/client/src/externalChat': externalChat, './composerFill': composerFill, './TodoFlag': { TodoFlag: 'TodoFlag', TODO_COLOR: '#d9480f' }, './todoToggle': { setThreadTodo: async () => '' }, './sessionHeaderItems': sessionHeaderItems,
     '../../../packages/client/src/projectDirectory': {},
     '../../../packages/client/src/connectionGroups': connectionGroups,
     './connectionGroupStore': { loadGroups: async () => connectionGroups.NO_GROUPS, saveGroups: async () => {} },
@@ -167,7 +168,7 @@ async function harness({ multiple = false, list = false, strict = false, product
     './ChatTimeline': { ChatTimeline: React.forwardRef((props, ref) => {
       const scene = React.useRef({ offset: 0, following: true, media: {}, selection: null }); scenes.set(props.threadId, scene.current);
       React.useEffect(() => () => { scene.current.disposed = true; }, []);
-      timelines.set(props.threadId, props); renders.set(props.threadId, (renders.get(props.threadId) ?? 0) + 1); React.useImperativeHandle(ref, () => ({ followLatest() {} }));
+      timelines.set(props.threadId, props); renders.set(props.threadId, (renders.get(props.threadId) ?? 0) + 1); React.useImperativeHandle(ref, () => ({ followLatest() {}, focusComposer() { events.push(['focus-composer', props.threadId]); } }));
       return React.createElement('Chat', { threadId: props.threadId, text: props.text });
     }) },
     './SessionLabels': { LabelPills: 'LabelPills', LabelsEditorPage: 'LabelsEditorPage' }, './ChannelScreens': { ChannelScreens: 'ChannelScreens' },
@@ -741,4 +742,44 @@ test('battery: the running indicator stops on a covered page and returns when it
     await h.render('t_one');
     assert.equal(h.timelines.get('t_one').typingIndicator.props.active, true);
   } finally { agentTyping.value = false; await h.close(); }
+});
+
+test('bridged session: the composer names the chat, a sent input is one row, Reply fills the prefix, the hidden result counts at its sent row', async () => {
+  const h = await harness();
+  try {
+    const client = h.api.client, before = h.timelines.get('t_one');
+    assert.equal(before.composerTarget, undefined); assert.equal(typeof before.messageActions.retry, 'function'); assert.equal(before.messageActions.reply, undefined);
+    client.threads.set('t_one', { ...client.threads.get('t_one'), title: 'TG · James', external: { source: 'telegram', account: 'jacob', chat_id: '975927515', chat_kind: 'dm' } });
+    client.messages.set('t_one', [
+      { id: 'u', ref_seq: 2, role: 'user', text: 'v2 直发测试', client_message_id: 'm1' },
+      { id: 'd', ref_seq: 3, role: 'assistant', display_kind: 'direct', text: '✓ 已发送 #39' },
+      { id: 'e', ref_seq: 4, role: 'assistant', display_kind: 'final', text: '#39 → Jacob: v2 直发测试' },
+      { id: 'c', ref_seq: 5, role: 'assistant', display_kind: 'final', text: '#40 ← James: 收到了吗' }]);
+    await h.revision();
+    const page = () => h.timelines.get('t_one');
+    assert.equal(page().composerTarget.label, 'To James on Telegram'); assert.equal(page().composerTarget.sender, 'as jacob');
+    assert.deepEqual(page().rows.map(row => [row.refSeq, row.role, row.sentId]), [[2, 'user', 39], [5, 'assistant', undefined]]);
+    // No agent turn runs in this session: nothing to retry. A chat message gets Reply.
+    assert.equal(page().messageActions.retry, undefined);
+    await act(async () => page().messageActions.reply([{ id: 40, label: '#40 James: 收到了吗' }]));
+    assert.equal(page().text, '#40 ');
+    await act(async () => page().onText('#40 收到'));
+    await act(async () => page().messageActions.reply([{ id: 39, label: '#39 Jacob: v2 直发测试' }]));
+    assert.equal(page().text, '#39 收到', 'a new reply replaces the earlier prefix');
+    assert.deepEqual(h.events.filter(event => event[0] === 'focus-composer'), [['focus-composer', 't_one'], ['focus-composer', 't_one']]);
+    assert.equal(h.boxes.reduce((sum, box) => sum + (box.enqueues ?? 0), 0), 0, 'Reply never sends');
+    // The unread result is the returned line (ref 4). It is not shown; its sent row (ref 2) stands for it.
+    Object.assign(client.threads.get('t_one'), { completed_unread: true, result_version: 6, result_ref: 4 });
+    await h.revision();
+    await act(async () => page().onVisibleRefs([5]));
+    assert.deepEqual(h.reads, [], 'the sent row is not in view');
+    await act(async () => page().onVisibleRefs([2, 5]));
+    assert.deepEqual(h.reads, [['t_one', 6, 4]]);
+    // A side chat of a bridged session talks to the agent: no target, no Reply, rows as they are.
+    client.threads.set('t_two', { ...client.threads.get('t_two'), side_of: { thread_id: 't_one', anchor_ref_seq: 5 }, external: undefined });
+    await h.render(['t_one', 't_two']);
+    await act(async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); });
+    const side = h.timelines.get('t_two');
+    assert.equal(side.composerTarget, undefined); assert.equal(side.messageActions.reply, undefined); assert.equal(typeof side.messageActions.toMain, 'function');
+  } finally { await h.close(); }
 });

@@ -155,3 +155,22 @@ test('the anchor mark names one or several side chats and their states', async (
   assert.deepEqual(opened, [['a'], ['a', 'b']]);
   root.unmount();
 });
+
+test('bridged session: Reply shows on chat rows only and passes the row\'s messages; no Retry without the action', async () => {
+  const seen = [];
+  const actions = { exportMessage() {}, reply: targets => seen.push(targets) };
+  const chat = { key: 'c1', role: 'assistant', displayKind: 'final', text: '#28 ← James: 离线消息 1  \n#29 ← James: 离线消息 2', refSeq: 4 };
+  let root = await mount({ row: chat, actions, canRetry: true });
+  assert.deepEqual(buttons(root), ['Reply', 'Copy', 'Export'], 'Reply first; canRetry alone shows no Retry');
+  await act(async () => { button(root, 'Reply').props.onPress(); });
+  assert.deepEqual(seen, [[{ id: 28, label: '#28 James: 离线消息 1' }, { id: 29, label: '#29 James: 离线消息 2' }]]);
+  root.unmount();
+  // The record line of a side session is not a chat message.
+  root = await mount({ row: { ...chat, text: '⚙ #40 · 结果：已回复 #41 · [side session](hermesapp://session/th_x)' }, actions });
+  assert.deepEqual(buttons(root), ['Copy', 'Export']);
+  root.unmount();
+  // A normal session never shows Reply, whatever the text.
+  root = await mount({ row: chat, actions: { exportMessage() {}, retry() {} }, canRetry: true });
+  assert.deepEqual(buttons(root), ['Copy', 'Export', 'Retry']);
+  root.unmount();
+});

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { Text } from './FontSize';
@@ -7,6 +7,7 @@ import { copyWithToast } from './CopyToast';
 import type { MessageSource } from '../../../packages/client/src/index';
 import type { TimelineRow } from './timeline';
 import { sideMarkLabel } from '../../../packages/client/src/sideChats';
+import { replyTargets, type ReplyTarget } from '../../../packages/client/src/externalChat';
 
 /** A side chat as the anchor mark lists it (docs/side-chat.md). */
 export type SideChatRow = Readonly<{ id: string; title: string; running?: boolean; completed_unread?: boolean }>;
@@ -23,6 +24,8 @@ export interface MessageActions {
   sources?(row: TimelineRow): Promise<MessageSource[]>;
   exportMessage?(row: TimelineRow): void;
   retry?(row: TimelineRow): void;
+  /** Bridged session (docs/external-chat.md): reply to one of the row's chat messages (a row can hold several). */
+  reply?(targets: readonly ReplyTarget[]): void;
 }
 
 function ToolButton({ label, ios, android, onPress, disabled = false, busy = false, active = false }: { label: string; ios: SFSymbol; android: AndroidSymbol; onPress: () => void; disabled?: boolean; busy?: boolean; active?: boolean }) {
@@ -43,12 +46,14 @@ export function MessageCopyButton({ text }: { text: string }) {
 
 const sourceLabel = (url: string) => { try { const u = new URL(url); return u.hostname.replace(/^www\./, '') + (u.pathname === '/' ? '' : u.pathname); } catch { return url; } };
 
-/** Compact, always-visible row under a final reply: Branch, Copy, References, Export, Retry. */
+/** Compact, always-visible row under a final reply: Reply (bridged sessions), Branch, Copy, References, Export, Retry. */
 export function MessageToolbar({ row, actions, canRetry, running }: { row: TimelineRow; actions: MessageActions; canRetry: boolean; running: boolean }) {
   const [branching, setBranching] = useState(false), [siding, setSiding] = useState(false);
   const [sources, setSources] = useState<{ open: boolean; items?: MessageSource[]; loading?: boolean; failed?: boolean }>({ open: false });
   const mounted = useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const canReply = !!actions.reply;
+  const targets = useMemo(() => canReply ? replyTargets(row.text) : [], [canReply, row.text]);
   const loadSources = async () => {
     if (!actions.sources) return;
     if (sources.open) { setSources(old => ({ ...old, open: false })); return; }
@@ -59,6 +64,7 @@ export function MessageToolbar({ row, actions, canRetry, running }: { row: Timel
   };
   return <View testID="message-toolbar">
     <View style={styles.row}>
+      {targets.length > 0 && <ToolButton label="Reply" ios="arrowshape.turn.up.left" android="reply" onPress={() => actions.reply!(targets)} />}
       {!!actions.toMain && <ToolButton label="Send to main" ios="arrowshape.turn.up.left" android="reply" onPress={() => actions.toMain!(row)} />}
       {!!actions.side && <ToolButton label="Side chat" ios="bubble.left.and.bubble.right" android="forum" busy={siding}
         onPress={() => { setSiding(true); void actions.side!(row).finally(() => { if (mounted.current) setSiding(false); }); }} />}

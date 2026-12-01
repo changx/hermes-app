@@ -5,7 +5,7 @@ import type { SendRecord } from './send';
 import { validTimestampSeconds } from './messageTime.ts';
 
 export interface Reaction { emoji: string; label: string; source: 'agent' }
-export interface TimelineRow { key: string; role: string; text: string; sender?: string; displayKind?: Message['display_kind']; model?: string; noticeKind?: Message['notice_kind']; timestamp?: number; toolCalls?: Message['tool_calls']; continuation?: boolean; refSeq?: number; optimistic?: boolean; status?: SendRecord['status']; attachments?: Message['attachments']; reactionSlot?: boolean; reaction?: Reaction; feedback?: string; sendError?: string; receipt?: Receipt }
+export interface TimelineRow { /** Bridged sessions (docs/external-chat.md): the chat message this sent input became. */ sentId?: number; key: string; role: string; text: string; sender?: string; displayKind?: Message['display_kind']; model?: string; noticeKind?: Message['notice_kind']; timestamp?: number; toolCalls?: Message['tool_calls']; continuation?: boolean; refSeq?: number; optimistic?: boolean; status?: SendRecord['status']; attachments?: Message['attachments']; reactionSlot?: boolean; reaction?: Reaction; feedback?: string; sendError?: string; receipt?: Receipt }
 
 const agentState: Record<NonNullable<Receipt['processing']>, Reaction | undefined> = {
   running: { emoji: '👀', label: 'Working', source: 'agent' },

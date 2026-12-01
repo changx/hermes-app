@@ -10,7 +10,8 @@ import type { VaultAnswerResult } from './VaultPromptCard';
 import { HttpError, type Attachment, type Interaction, type Message, type Receipt, type VaultPrompt, type VaultPromptAnswer } from '../../../packages/client/src/index';
 import type { MessageActions, SideChatRow } from './MessageToolbar';
 import { sideChatsByAnchor, sendToMainText, sideFailure, SIDE_FAILURE_TEXT } from '../../../packages/client/src/sideChats';
-import { fillComposer, onComposerFill } from './composerFill';
+import { changeComposer, fillComposer, onComposerFill } from './composerFill';
+import { externalTarget, mergeSentRows, replyDraft, type ReplyTarget } from '../../../packages/client/src/externalChat';
 import { newSend } from './send';
 import { DEVICE_NOT_BOUND_MESSAGE } from '../../../packages/client/src/sendErrors';
 import { ChatTimeline, ConversationLoading, type ChatTimelineHandle } from './ChatTimeline';
@@ -264,6 +265,12 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
   const sideOf = accountClient?.threads.get(threadId)?.side_of;
   const sideSource = sideOf?.thread_id;
   const sideRequests = useRef(new Map<number, string>());
+  // A bridged session (docs/external-chat.md): the text goes to an outside chat and no agent turn runs here.
+  // A side chat of it talks to the agent.
+  const external = sideSource ? undefined : accountClient?.threads.get(threadId)?.external;
+  const bridged = !!external;
+  const composerTarget = useMemo(() => external ? externalTarget(external, accountClient?.threads.get(threadId)?.title ?? '') : undefined,
+    [external?.source, external?.account, external?.chat_id, external?.chat_kind, accountClient?.threads.get(threadId)?.title]);
   // This Session's side chats by anchor; the lists keep their identity while the side chats do not change.
   const sideSignature = !accountClient || sideSource ? '' : JSON.stringify([...accountClient.threads.values()]
     .filter(t => t.side_of?.thread_id === threadId && t.id !== threadId && !t.archived)
@@ -333,14 +340,28 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
     } } : {}),
     ...(accountClient?.supportsMessageSources ? { sources: (row: TimelineRow) => latest.current.accountClient!.messageSources(latest.current.threadId, row.refSeq!) } : {}),
     exportMessage: (row: TimelineRow) => { void Share.share({ message: row.text }).catch(() => {}); },
-    retry: () => run(async () => {
+    // Nothing to retry in a bridged session; a chat message gets Reply: `#12 ` goes before the draft, nothing is sent.
+    ...(bridged ? { reply: (targets: readonly ReplyTarget[]) => {
+      const choose = (id: number) => {
+        const current = latest.current.config;
+        if (!current) return;
+        changeComposer(`${current.id}:${latest.current.threadId}`, draft => replyDraft(draft, id), textDrafts.current);
+        timelineRef.current?.focusComposer();
+      };
+      if (targets.length === 1) { choose(targets[0].id); return; }
+      const names = targets.map(target => target.label);
+      if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ title: 'Reply to', options: [...names, 'Cancel'], cancelButtonIndex: names.length },
+        index => { if (index < targets.length) choose(targets[index].id); });
+      // An Android alert holds three buttons: the two newest messages and Cancel.
+      else Alert.alert('Reply to', undefined, [...targets.slice(-2).map(target => ({ text: target.label, onPress: () => choose(target.id) })), { text: 'Cancel', style: 'cancel' as const }]);
+    } } : { retry: () => run(async () => {
       const { config: current, outboxRef: outbox, threadId: id } = latest.current;
       const box = outbox.current;
       if (!current || !focusedRef.current || !box || box.storage.connectionId !== current.id) return;
       await box.enqueue(newSend(current, id, '/retry', 'mob_' + Crypto.randomUUID(), []));
       timelineRef.current?.followLatest();
-    }, 'Could not retry. Try again.'),
-  }), [accountClient, accountClient?.supportsThreadBranch, accountClient?.supportsMessageSources, accountClient?.supportsThreadSide, sideSource, router, slot, textDrafts]);
+    }, 'Could not retry. Try again.') }),
+  }), [accountClient, accountClient?.supportsThreadBranch, accountClient?.supportsMessageSources, accountClient?.supportsThreadSide, sideSource, bridged, router, slot, textDrafts]);
   const startingActions = useMemo<MessageActions>(() => ({ exportMessage: messageActions.exportMessage }), [messageActions]);
 
   // A new session whose first message is saved but whose create is not confirmed yet:
@@ -363,13 +384,25 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
   const rows = useMemo(() => projectTimeline(visibleMessages, null, threadId, draft, client.supportsSendIdentity, records, client.receipts, interactions, messages),
     [visibleMessages, threadId, draft, client, client.supportsSendIdentity, records, receiptSignature, interactions, messages]);
   galleryRows.current = rows;
+  // Bridged session: a sent input, the bridge's answer and the returned chat line show as one row.
+  // A row that is not shown is found at the row that stands for it (unread result, opened message, side chat marks).
+  const shown = useMemo(() => bridged ? mergeSentRows(rows) : undefined, [bridged, rows]);
+  const shownRows = shown?.rows ?? rows;
+  const shownRef = (refSeq: number | undefined) => refSeq === undefined ? undefined : shown?.alias.get(refSeq) ?? refSeq;
+  const shownSides = useMemo(() => {
+    if (!shown?.merged.size || !sides.size) return sides;
+    const marks = new Map(sides);
+    for (const [to, from] of shown.merged) { const all = [to, ...from].flatMap(ref => sides.get(ref) ?? []); if (all.length) marks.set(to, all); }
+    return marks as ReadonlyMap<number, readonly SideChatRow[]>;
+  }, [shown, sides]);
   const result = client?.threads.get(threadId);
-  resultRefSeq.current = result?.result_ref;
+  const resultShown = shownRef(result?.result_ref);
+  resultRefSeq.current = resultShown;
   useEffect(() => {
-    if (!client || !focused || !foreground || !located || !result?.completed_unread || !result.result_version || !result.result_ref) return;
-    if (resultInView !== result.result_ref && !visibleRefs.current.includes(result.result_ref)) return;
+    if (!client || !focused || !foreground || !located || !result?.completed_unread || !result.result_version || !result.result_ref || resultShown === undefined) return;
+    if (resultInView !== resultShown && !visibleRefs.current.includes(resultShown)) return;
     void client.markResultRead(threadId, result.result_version, result.result_ref).catch(() => {});
-  }, [client, threadId, focused, foreground, located, resultInView, result?.completed_unread, result?.result_version, result?.result_ref, connectionEpoch, status]);
+  }, [client, threadId, focused, foreground, located, resultInView, resultShown, result?.completed_unread, result?.result_version, result?.result_ref, connectionEpoch, status]);
 
   const visibleReceiptSignature = JSON.stringify(visibleMessages.filter(m => m.role === 'user' && m.receipt_id && m.client_message_id)
     .map(m => [m.receipt_id, m.client_message_id]));
@@ -466,8 +499,8 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
         : { headerRight: () => <SessionOptionsButton {...headerButtons} /> }) }} />
     {!!(error || connectionError) && <Text style={styles.error}>{error || connectionError}</Text>}
     {accountClient?.supportsSessionLabels && withoutTodo(selected.markers).length > 0 && <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}><LabelPills markers={withoutTodo(selected.markers)} /></View>}
-    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={rows}
-      targetRef={located ? anchor : undefined} onLatest={anchor === undefined ? undefined : showLatest}
+    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={shownRows} composerTarget={composerTarget}
+      targetRef={located ? shownRef(anchor) : undefined} onLatest={anchor === undefined ? undefined : showLatest}
       locatingMessage={!located && !historyBusy && openFailed ? client.supportsLatest ? 'Could not load this conversation. Try opening it again.' : 'Could not open this yet. It will resume when the connection returns.' : undefined}
       onLocateNext={!located ? () => { setError(''); void openThread(threadId, anchor); } : undefined} locatingBusy={historyBusy || awaitingOpen}
       position={entryPosition}
@@ -481,7 +514,7 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
       onDeleteFailed={deleteFailed} onRetryFailed={retryFailed}
       onCancel={cancelQueued}
       onStop={() => run(async () => { const stopped = await client.stop(threadId); if (!stopped) throw new Error('Nothing is running to stop'); })} busy={busy}
-      messageActions={messageActions} sides={sides} />
+      messageActions={messageActions} sides={shownSides} />
   </View>;
 });
 

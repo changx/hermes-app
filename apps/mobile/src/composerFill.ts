@@ -20,3 +20,14 @@ export function fillComposer(key: string, text: string, drafts: Drafts): string 
   listeners.get(key)?.(next);
   return next;
 }
+
+/**
+ * Reply to a chat message of a bridged session (docs/external-chat.md): `change` gets the draft and
+ * returns it with the reply prefix. The mounted page gets the new text. Never sends.
+ */
+export function changeComposer(key: string, change: (draft: string) => string, drafts: Drafts): string {
+  const next = change(drafts.get(key) ?? '');
+  drafts.set(key, next);
+  listeners.get(key)?.(next);
+  return next;
+}

@@ -15,6 +15,8 @@ import { MessageContent, copyMessageText } from './MessageContent';
 import { WorkChevron } from './WorkChevron';
 import { MessageTime } from './MessageTime';
 import { ComposerCard, ComposerSendButton } from './ComposerCard';
+import { ExternalMark } from './ExternalMark';
+import type { ExternalTarget } from '../../../packages/client/src/externalChat';
 import { reuseWorkViews, workGroups, workIsExpanded, type WorkChoice, type WorkGroupView } from '../../../packages/client/src/workPresentation';
 import { hasRunningReceipt } from './receiptState';
 import { chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from '../../../packages/client/src/chatPresentation';
@@ -75,12 +77,12 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
         so the bubble keeps the same width and height when Cancel appears or disappears, even for short text. */}
     {own && <View testID="user-message-time" style={styles.messageTime}>{row.receipt?.state === 'queued'
       ? <Pressable testID="user-message-cancel" accessibilityRole="button" accessibilityLabel="Cancel queued message" disabled={busy} hitSlop={8} onPress={() => onCancel(row.receipt!)} style={styles.inlineCancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
-      : <View testID="user-message-cancel-slot" pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.inlineCancel, styles.cancelSlot]}><Text style={styles.cancelText}>Cancel</Text></View>}{!!row.text && !failedId && <MessageCopyButton text={row.text} />}<MessageTime seconds={row.timestamp} clockOnly /></View>}
+      : <View testID="user-message-cancel-slot" pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.inlineCancel, styles.cancelSlot]}><Text style={styles.cancelText}>Cancel</Text></View>}{!!row.text && !failedId && <MessageCopyButton text={row.text} />}{row.sentId !== undefined && <Text testID="user-message-sent" accessibilityLabel={`Sent as message ${row.sentId}`} style={styles.sentMark}>#{row.sentId}</Text>}<MessageTime seconds={row.timestamp} clockOnly /></View>}
   </View>;
   return <>{work?.key === row.key && <View style={styles.workHeading}><Pressable accessibilityRole="button" accessibilityLabel={work.label} accessibilityState={{ expanded: workExpanded }} onPress={() => onWorkToggle?.(work, !workExpanded)} style={styles.workToggle}><Text style={styles.workLabel}>{work.label}</Text><WorkChevron expanded={workExpanded} /></Pressable></View>}{own ? <View style={styles.userMessageRow}>{!!row.sender && <Text testID="user-message-sender" style={styles.senderLabel}>{row.sender}</Text>}{content}</View> : content}</>;
-}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments);
+}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sentId === next.row.sentId && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments);
 
-export interface ChatTimelineHandle { followLatest(animate?: boolean): void; pasteText(text: string): void }
+export interface ChatTimelineHandle { followLatest(animate?: boolean): void; pasteText(text: string): void; /** Put the cursor in the message field (after a Reply). */ focusComposer(): void }
 type ScrollTarget = { scrollToEnd(options: { animated: boolean }): void; scrollTo(options: { y: number; animated: boolean }): void };
 interface Props {
   active: boolean;
@@ -122,6 +124,8 @@ interface Props {
   messageActions?: MessageActions;
   /** Side chats by anchor message (docs/side-chat.md); each list keeps its identity while unchanged. */
   sides?: ReadonlyMap<number, readonly SideChatRow[]>;
+  /** Bridged session (docs/external-chat.md): the outside chat that gets what the user types. */
+  composerTarget?: ExternalTarget;
 }
 /** The input keeps one tree position; the accessory places it in a ComposerCard. */
 export type ComposerParts = { input: React.ReactNode; send: React.ReactNode; expanded: boolean; onPressField: () => void };
@@ -365,7 +369,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
     const end = Math.max(start, Math.min(textSelection.current?.end ?? start, props.text.length));
     props.onText(props.text.slice(0, start) + text + props.text.slice(end));
     textSelection.current = { start: start + text.length, end: start + text.length };
-  } }), [followLatest, props.text, props.onText]);
+  }, focusComposer() { textSelection.current = null; composerInput.current?.focus(); } }), [followLatest, props.text, props.onText]);
   const previousRows = useRef<readonly TimelineRow[]>([]);
   useEffect(() => {
     const before = previousRows.current;
@@ -394,7 +398,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
     // Android setLines also fixes the widget's height, so leave it unset there.
     numberOfLines={Platform.OS === 'ios' && props.text.length === 0 ? 1 : undefined}
     onFocus={() => { dockInputFocus('composer', true); setInputFocused(true); traceSample('focus'); }} onBlur={() => { dockInputFocus('composer', false); setInputFocused(false); traceSample('blur'); }}
-    style={[styles.composeInput, { lineHeight: composerLineHeight, maxHeight: composerMaxHeight }]} scrollEnabled underlineColorAndroid="transparent" placeholder="Message…" value={props.text} onChangeText={value => { traceSample('text', { len: value.length, lines: value.split('\n').length }); props.onText(value); }} onSelectionChange={e => { textSelection.current = e.nativeEvent.selection; }} />;
+    style={[styles.composeInput, { lineHeight: composerLineHeight, maxHeight: composerMaxHeight }]} scrollEnabled underlineColorAndroid="transparent" placeholder={props.composerTarget?.placeholder ?? 'Message…'} value={props.text} onChangeText={value => { traceSample('text', { len: value.length, lines: value.split('\n').length }); props.onText(value); }} onSelectionChange={e => { textSelection.current = e.nativeEvent.selection; }} />;
   const composerParts: ComposerParts = { input: composerInputNode, expanded: inputFocused, onPressField: () => composerInput.current?.focus(),
     send: <ComposerSendButton onPress={props.onSend} disabled={props.busy || !!props.attachmentsBusy || (!props.text.trim() && !props.attachmentCount)} busy={props.busy} /> };
   return <KeyboardGestureArea style={styles.flex} interpolator="ios" textInputNativeID={composerID} offset={gestureOffset}>
@@ -500,6 +504,12 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
           <Text style={styles.stopText}>Stop</Text>
         </Pressable>
       </View>}
+      {/* Always shown in a bridged session, so the dock keeps one height. */}
+      {!!props.composerTarget && <View testID="composer-target" accessible accessibilityRole="text" accessibilityLabel={props.composerTarget.hint} style={styles.targetRow}>
+        <ExternalMark />
+        <Text numberOfLines={1} style={styles.targetName}>{props.composerTarget.label}</Text>
+        <Text numberOfLines={1} style={styles.targetAccount}>{props.composerTarget.sender}</Text>
+      </View>}
       {props.composerAccessory ? props.composerAccessory(composerParts, setComposerHeight)
         : <ComposerCard expanded={inputFocused} send={composerParts.send} onPressField={composerParts.onPressField}
           onLayout={e => setComposerHeight(e.nativeEvent.layout.height + 14)}>{composerInputNode}</ComposerCard>}
@@ -575,6 +585,11 @@ const styles = StyleSheet.create({
   statusStopPressed: { backgroundColor: '#eef2f8', borderColor: '#c4d0e0' },
   stopIcon: { width: 8, height: 8, borderRadius: 2, backgroundColor: '#425874' },
   stopText: { color: '#425874', fontSize: 12, fontWeight: '600' },
+  // Bridged session: the chat that gets the text, above the input card.
+  targetRow: { minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 18, paddingRight: 14, paddingTop: 6 },
+  targetName: { flexShrink: 1, minWidth: 0, color: '#425874', fontSize: 12, fontWeight: '600' },
+  targetAccount: { flexShrink: 0, color: '#8a94a0', fontSize: 12 },
+  sentMark: { color: '#8a94a0', fontSize: 12, lineHeight: 18, marginRight: 6, fontVariant: ['tabular-nums'] },
   composeInput: { padding: 0, color: '#1f2329' },
   // One shadow around the shared surface; blur never owns interactive content.
   composerSurface: { backgroundColor: 'rgba(248, 250, 253, 0.78)', boxShadow: '0 -4px 10px -4px rgba(23, 42, 64, 0.16)' },
