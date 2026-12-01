@@ -116,9 +116,16 @@ Side chat 解决这个问题：
 
 ### 6. 外部聊天的安全
 
-1. Side chat 不绑定外部聊天。tg-userbot 的 `bridge_threads` 只记录源 Thread，所以 TG 新消息不写入 side chat。
-2. 在 side chat 中输入 `>>` 不发到 TG。
-3. 对外发送在主 Thread 中进行。Side chat 用于讨论和拟稿。
+适用于 tg-userbot v2（2026-11-30 发布；设计见 /opt/projects/jamie/tg-userbot/docs/design.md 第 10 节）。
+
+1. 外部绑定在主 Thread 上（`external`：来源、账号、聊天 ID、类型）。Side chat 没有自己的绑定，通过源 Thread 找到对应的聊天。TG 新消息只写入主 Thread。
+2. 主 Thread 是 Telegram 客户端，不运行 agent。在主 Thread 输入的普通文本直接发到 Telegram。
+3. Side chat 的输入发给 agent，不发到 Telegram。agent 的讨论、拟稿和任务都在 side chat 中进行。
+4. agent 从 side chat 对外发送的条件：
+   - Jamie 自己开的 side chat：Jamie 在其中明确指示后才发送。
+   - daemon 自动开的 side chat（任务以 `⟳ TG · chat <id> · #a–#b` 开始）：按该 Channel 的规则发送或拟稿。
+5. Side chat 的第一轮上下文写明外部聊天和源 session ID，agent 用它查更早的原文。
+6. daemon 在自动开的 side session 结束后，向主 Thread 写一行零 token 的记录（`⚙ #a–#b · 结果：…`），不发到 Telegram。
 
 ## 架构（插件已实现，未发布）
 
