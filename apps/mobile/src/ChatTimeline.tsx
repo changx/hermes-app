@@ -16,7 +16,8 @@ import { WorkChevron } from './WorkChevron';
 import { MessageTime } from './MessageTime';
 import { ComposerCard, ComposerSendButton } from './ComposerCard';
 import { ExternalMark } from './ExternalMark';
-import type { ExternalTarget } from '../../../packages/client/src/externalChat';
+import type { ExternalAutoReply, ExternalTarget } from '../../../packages/client/src/externalChat';
+import { AutoReplyButton } from './AutoReplyButton';
 import { reuseWorkViews, workGroups, workIsExpanded, type WorkChoice, type WorkGroupView } from '../../../packages/client/src/workPresentation';
 import { hasRunningReceipt } from './receiptState';
 import { chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from '../../../packages/client/src/chatPresentation';
@@ -126,6 +127,11 @@ interface Props {
   sides?: ReadonlyMap<number, readonly SideChatRow[]>;
   /** Bridged session (docs/external-chat.md): the outside chat that gets what the user types. */
   composerTarget?: ExternalTarget;
+  /** Bridged session whose bridge reports it: the chat's auto-reply state, shown as a switch beside the target. */
+  autoReply?: ExternalAutoReply;
+  /** Offline: the switch shows and cannot be pressed. */
+  autoReplyDisabled?: boolean;
+  onAutoReply?(on: boolean): Promise<void>;
 }
 /** The input keeps one tree position; the accessory places it in a ComposerCard. */
 export type ComposerParts = { input: React.ReactNode; send: React.ReactNode; expanded: boolean; onPressField: () => void };
@@ -505,10 +511,13 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
         </Pressable>
       </View>}
       {/* Always shown in a bridged session, so the dock keeps one height. */}
-      {!!props.composerTarget && <View testID="composer-target" accessible accessibilityRole="text" accessibilityLabel={props.composerTarget.hint} style={styles.targetRow}>
-        <ExternalMark />
-        <Text numberOfLines={1} style={styles.targetName}>{props.composerTarget.label}</Text>
-        <Text numberOfLines={1} style={styles.targetAccount}>{props.composerTarget.sender}</Text>
+      {!!props.composerTarget && <View style={styles.targetRow}>
+        <View testID="composer-target" accessible accessibilityRole="text" accessibilityLabel={props.composerTarget.hint} style={styles.target}>
+          <ExternalMark />
+          <Text numberOfLines={1} style={styles.targetName}>{props.composerTarget.label}</Text>
+          <Text numberOfLines={1} style={styles.targetAccount}>{props.composerTarget.sender}</Text>
+        </View>
+        {!!props.autoReply && !!props.onAutoReply && <AutoReplyButton auto={props.autoReply} disabled={props.autoReplyDisabled} onSwitch={props.onAutoReply} />}
       </View>}
       {props.composerAccessory ? props.composerAccessory(composerParts, setComposerHeight)
         : <ComposerCard expanded={inputFocused} send={composerParts.send} onPressField={composerParts.onPressField}
@@ -586,7 +595,8 @@ const styles = StyleSheet.create({
   stopIcon: { width: 8, height: 8, borderRadius: 2, backgroundColor: '#425874' },
   stopText: { color: '#425874', fontSize: 12, fontWeight: '600' },
   // Bridged session: the chat that gets the text, above the input card.
-  targetRow: { minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 18, paddingRight: 14, paddingTop: 6 },
+  targetRow: { minHeight: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 18, paddingRight: 14, paddingTop: 6 },
+  target: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   targetName: { flexShrink: 1, minWidth: 0, color: '#425874', fontSize: 12, fontWeight: '600' },
   targetAccount: { flexShrink: 0, color: '#8a94a0', fontSize: 12 },
   sentMark: { color: '#8a94a0', fontSize: 12, lineHeight: 18, marginRight: 6, fontVariant: ['tabular-nums'] },

@@ -271,6 +271,14 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
   const bridged = !!external;
   const composerTarget = useMemo(() => external ? externalTarget(external, accountClient?.threads.get(threadId)?.title ?? '') : undefined,
     [external?.source, external?.account, external?.chat_id, external?.chat_kind, accountClient?.threads.get(threadId)?.title]);
+  // The chat's auto-reply: the bridge keeps the state on the session row; the switch asks it to change.
+  const autoState = external?.auto_reply;
+  const autoReply = useMemo(() => autoState, [autoState?.state, autoState?.paused_until, autoState?.on_command, autoState?.off_command]);
+  const switchAutoReply = useCallback(async (on: boolean) => {
+    const { threadId: id } = latest.current;
+    try { if (!accountClient) throw new Error('offline'); await accountClient.switchAutoReply(id, on, 'sw_' + Crypto.randomUUID()); }
+    catch (failure) { setError('Auto-reply could not be changed. Try again.'); throw failure; }
+  }, [accountClient]);
   // This Session's side chats by anchor; the lists keep their identity while the side chats do not change.
   const sideSignature = !accountClient || sideSource ? '' : JSON.stringify([...accountClient.threads.values()]
     .filter(t => t.side_of?.thread_id === threadId && t.id !== threadId && !t.archived)
@@ -499,7 +507,7 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
         : { headerRight: () => <SessionOptionsButton {...headerButtons} /> }) }} />
     {!!(error || connectionError) && <Text style={styles.error}>{error || connectionError}</Text>}
     {accountClient?.supportsSessionLabels && withoutTodo(selected.markers).length > 0 && <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}><LabelPills markers={withoutTodo(selected.markers)} /></View>}
-    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={shownRows} composerTarget={composerTarget}
+    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={shownRows} composerTarget={composerTarget} autoReply={autoReply} autoReplyDisabled={accountClient?.connectionState !== 'online'} onAutoReply={switchAutoReply}
       targetRef={located ? shownRef(anchor) : undefined} onLatest={anchor === undefined ? undefined : showLatest}
       locatingMessage={!located && !historyBusy && openFailed ? client.supportsLatest ? 'Could not load this conversation. Try opening it again.' : 'Could not open this yet. It will resume when the connection returns.' : undefined}
       onLocateNext={!located ? () => { setError(''); void openThread(threadId, anchor); } : undefined} locatingBusy={historyBusy || awaitingOpen}
