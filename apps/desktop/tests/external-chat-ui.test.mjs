@@ -134,7 +134,8 @@ test('Chromium: bridged Session composer target, merged sent rows, Reply and the
     assert.deepEqual(r.cursor, [6, 6]);
     assert.deepEqual(r.calls.filter(c => c[0] === 'send'), [], 'Reply never sends');
     // The unread result is the returned line (ref 4), which is not shown: it counts as read at its sent row.
-    if (r.focused) assert.deepEqual(r.unread, [['read', 't', 7, 4]]);
+    // The observer and the focus event can both report the row; each report names the hidden result.
+    if (r.focused) assert.deepEqual([...new Set(r.unread.map(c => JSON.stringify(c)))], [JSON.stringify(['read', 't', 7, 4])]);
 
     assert.equal(r.atEnd, true, 'the Session opens at its latest message');
     assert.deepEqual(r.focusBridged, ['2'], 'a row that is not shown is found at its sent row');
