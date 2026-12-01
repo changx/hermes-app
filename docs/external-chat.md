@@ -61,6 +61,24 @@ Jamie 在 2026-11-30 确认做四项：
 
 桥接的主 Session 中，toolbar 不再有 **Retry**。主 Session 不运行 agent，没有可以重试的回复。
 
+### 6. 自动回复开关
+
+桥接的主 Session 中，输入框的目标旁边有一个按钮。它显示这个聊天的自动回复状态，点一下就切换。
+
+| 状态 | 按钮 | 点一下 |
+|---|---|---|
+| 开 | 绿色圆点，`Auto-reply on` | 关闭 |
+| 关 | 空心灰色圆点，`Auto-reply off` | 打开 |
+| 暂停 | 黄色圆点，`Auto-reply paused`，桌面还显示 `until 22:56` | 立刻恢复 |
+
+- 暂停的意思：自动回复是开的，但用户刚从这个 Session 发了消息，桥接在等待（tg-userbot 等 30 分钟）。暂停期间收到的消息不会被自动处理。
+- 暂停到时间后，按钮自己变回「开」，不需要新的消息。
+- 切换不在聊天中留下任何行。
+- 按钮显示的状态总是服务器给出的状态。点击后按钮变灰等待，新状态到达后恢复；请求失败时显示一行错误，状态不变。
+- 断线时按钮显示但不能点。
+- 桌面：按钮在工具行，目标的右边。悬停时显示完整说明。手机：按钮在目标行的右端。
+- 没有按钮的情况：桥接没有给出状态（旧的 tg-userbot 或旧的插件）、普通 Session、side chat。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。
@@ -75,6 +93,12 @@ Jamie 在 2026-11-30 确认做四项：
 - 服务器在 Thread 行上给出 `external: {source, account, chat_id, chat_kind}`（插件 `docs/thread-external.md`）。`GET /v1/threads/{id}` 和 catalogue 行都有。
 - 共享 client 保留这个字段（`Thread`、`ThreadSummary`、目录行）。格式不对的值被丢弃，不让 Thread 行失效。服务器去掉绑定后，本地的行也去掉。
 - 客户端不看 capability，只看字段是否存在。旧服务器没有这个字段，客户端行为不变。
+- 自动回复状态在绑定里：`external.auto_reply: {state, paused_until?, on_command, off_command}`（插件 `docs/thread-external.md`，capability `thread_external_auto_reply`）。
+  - `state` 是 `on` 或 `off`。`paused_until` 是 Unix 秒；过去的时间等于没有暂停，所以桥接不需要在暂停结束时再写一次。
+  - 两条命令由桥接声明（tg-userbot 是 `/tg-reply on` 和 `/tg-reply off`）。客户端不写死命令文字。
+  - 切换：`POST /v1/threads/{id}/messages`，`{client_message_id, text: <声明的命令>, automated: true, hidden: true}`。插件只允许配对设备隐藏这两条声明的命令。客户端等 receipt 完成；回复以 `✗` 开头算失败。
+  - 新状态由桥接写回绑定，经同步事件到达 Thread 行。客户端不自己改状态。
+  - `auto_reply` 格式不对时只丢弃它，Session 仍是桥接的，只是没有按钮。
 
 ### 与 tg-userbot 的文字约定
 
@@ -92,9 +116,10 @@ Jamie 在 2026-11-30 确认做四项：
 - `packages/client/src/externalChat.ts`（纯函数，桌面和手机共用）：
   - `parseThreadExternal`、`externalTarget`：绑定和输入框文字。
   - `externalLines`、`replyTargets`、`replyDraft`：聊天消息行和回复前缀。
+  - `parseAutoReply`、`autoReplySwitch`：自动回复状态和按钮的文字（开、关、暂停，暂停何时结束）。`HermesClient.switchAutoReply`（`index.ts`）发出切换。
   - `mergeSentRows`：合并规则。一条成功回复属于它上方最早的、还没有回复的输入，中间只能有输入和命令回复。还没有被服务器接受的输入不参与。返回 `alias`（没显示的行 → 代替它的行）和 `merged`。
-- 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记）。`DesktopThread.external` 由 `connection-service.ts` 给出。
-- 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）。
+- 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记）。`DesktopThread.external` 由 `connection-service.ts` 给出。自动回复按钮在 `shell.tsx` 的 `.composer-auto`，经 `desktop:switch-auto-reply` 到 `ConnectionService.switchAutoReply`。
+- 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）、`AutoReplyButton.tsx`（自动回复按钮）。
 
 ## 测试（本机，2026-11-30）
 
@@ -102,6 +127,15 @@ Jamie 在 2026-11-30 确认做四项：
 - 桌面：`apps/desktop/tests/external-chat-ui.test.mjs`（Chromium，生产组件）：输入框目标的文字和位置、合并后的行、Reply（单条、多条菜单、替换前缀、不发送）、未读结果在输入行确认、普通 Session 不变、side chat 不显示目标、侧边栏标记和标题对齐。
 - 手机：`tests/external-chat.test.mjs`、`message-toolbar.test.mjs`、`session-entry-composer.test.mjs`、`router-lifecycle.test.mjs` 中的新项。
 - 没有做：Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的 Reply 和合并。
+
+### 自动回复开关（本机，2026-11-30）
+
+- 共享 client：`external-chat.test.mjs` 新增 3 项：`auto_reply` 的解析、按钮的四种情况（开、关、暂停、暂停已结束）、`switchAutoReply` 发出的请求和等待。
+- 桌面：`apps/desktop/tests/external-auto-reply-ui.test.mjs`（Chromium，生产组件）：三种状态的文字、圆点颜色和位置；点击只发一次请求；等待新状态；暂停到时间自己变回开；失败后可再点；断线不可点；没有状态、普通 Session、side chat 没有按钮。
+- 手机：`tests/auto-reply-button.test.mjs`，4 项，内容同上。
+- 服务器一侧：tg-userbot `tests/e2e/gateway_probe.py` 在真实 Gateway 上用配对设备的 token 发同样的请求，状态切换两次，其他隐藏命令得到 403。
+- 全量：client 180 项通过；手机 303 项通过；iOS 和 Android 导出成功；桌面 345 项中 9 项失败，都是本机原有的 Chromium/Electron 环境失败，新测试通过。
+- 没有做：Jamie 的 Mac 和 iPhone 上的实际效果；真实账号上的切换。
 
 ## 发布记录
 
