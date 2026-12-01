@@ -32,7 +32,7 @@ Jamie 在 2026-11-30 确认做四项：
 
 桥接的 Session 行带一个蓝色小纸飞机（`#229ED9`）。
 
-- 桌面：侧边栏的 Project 树、Recents、Todo。标记在标题之后，标题仍与其他行对齐。悬停卡片的状态中有 `Telegram chat`。
+- 桌面：侧边栏的 Project 树、Recents、Todo。标记在行的右侧，与 draft、Running、未读点和 todo 旗标在同一区域；标题仍与其他行对齐。悬停卡片的状态中有 `Telegram chat`。
 - 手机：Channel 的 Session 列表、Recents、Todo、搜索结果。标记在标题下面一行的开头。
 - 读屏文字是 `Telegram chat`。
 
