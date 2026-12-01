@@ -154,6 +154,7 @@
 - [docs/app-icon.md](docs/app-icon.md)（应用图标：mochi-wings 默认图标、各平台资源与重新生成）
 - [docs/thread-branch.md](docs/thread-branch.md)
 - [docs/side-chat.md](docs/side-chat.md)（Side chat：从一条消息开始的子讨论，不污染主 Thread；需求草案，未实现）
+- [docs/external-chat.md](docs/external-chat.md)（桥接 Session：tg-userbot 的 Telegram 聊天；输入框显示目标、行标记、Reply、发出的消息只显示一行）
 - [docs/file-preview.md](docs/file-preview.md)
 - [docs/session-files.md](docs/session-files.md)（Session 交付文件与附件、文件搜索（关键词 + label）、统一搜索入口、Project modal 加宽、移除 Channel files；EmbeddingGemma 2 语义搜索为第二阶段）
 - [docs/attachment-size.md](docs/attachment-size.md)（附件大小：单件 100 MiB，Cloudflare 请求体上限；预览仍 10 MiB）
