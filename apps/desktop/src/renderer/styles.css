@@ -1044,6 +1044,14 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 
 /* Side chats (docs/side-chat.md). */
 /* Anchor mark under a message of the source Session: not a message; it opens the side chat(s). */
+/* Bridged Sessions (docs/external-chat.md): the composer names the outside chat; sidebar rows carry a small plane. */
+.composer-toolbar .composer-target { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; margin-left: 2px; padding: 0 10px 0 8px; border: 1px solid #d3dce8; border-radius: 999px; color: #425874; font-size: calc(var(--app-font-size) - 2px); line-height: 1; cursor: default; user-select: none; }
+.composer-toolbar .composer-target svg { width: 14px; height: 14px; flex: none; color: #229ed9; stroke-width: 1.5; }
+.composer-target-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.composer-target-account { flex: none; color: var(--app-muted); white-space: nowrap; }
+.user-message-sent { color: var(--app-muted); font-size: calc(var(--app-font-size) * .75); font-variant-numeric: tabular-nums; cursor: default; }
+.thread-external { display: inline-flex; flex: none; color: #229ed9; }
+.thread-external svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .side-mark-row { margin: 6px 0 0 -6px; }
 .side-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border: 1px solid var(--app-border); border-radius: 999px; background: transparent; color: var(--app-label); font-size: calc(var(--app-font-size) - 2px); cursor: pointer; }
 .side-mark:hover { background: var(--app-hover); color: var(--app-text); }

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { DesktopMessage, DesktopMessageSource } from "../shared/desktop-api";
 import { SIDE_FAILURE_TEXT } from "../../../../packages/client/src/sideChats";
+import { replyTargets } from "../../../../packages/client/src/externalChat";
+import { requestReply } from "./reply-request";
 
 // Stroke icons in the Session toolbar style (20-unit box). Decorative: buttons carry names.
 export const MESSAGE_ICONS = {
@@ -11,6 +13,8 @@ export const MESSAGE_ICONS = {
   retry: 'M15.5 10a5.5 5.5 0 11-1.6-3.9M15.5 3.5v3h-3',
   side: 'M4 4.5h8.5v6H8l-2.5 2v-2H4zM12.5 7.5h3.5v6h-1.5v2l-2.5-2H9.5v-1.5',
   toMain: 'M15.5 5v4.5a2 2 0 01-2 2H5M8 8.5l-3 3 3 3',
+  reply: 'M8 5.5L3.5 10 8 14.5M3.5 10H12a4.5 4.5 0 014.5 4.5v1',
+  plane: 'M17 3L2.5 8.8l5.3 2.4M17 3l-3.4 14-5.8-5.8M17 3L7.8 11.2',
 } as const;
 export const MessageIcon = ({ name }: { name: keyof typeof MESSAGE_ICONS }) => <svg viewBox="0 0 20 20" aria-hidden="true"><path d={MESSAGE_ICONS[name]} /></svg>;
 
@@ -45,9 +49,26 @@ export const SideChatButton = ({ refSeq, running }: { refSeq: number; running: b
     {note && <span className="message-toolbar-note" role="status">{note}</span>}</>;
 };
 
-/** Always-visible row under a final reply: Branch, Copy, References, Export, Retry. */
-export const MessageToolbar = ({ message, canRetry, running, branch, sources, side = false, toMain = false }: { message: DesktopMessage; canRetry: boolean; running: boolean; branch: boolean; sources: boolean;
-  /** Side chat button (main Sessions with `thread_side`). */ side?: boolean; /** Send to main (side chat panels). */ toMain?: boolean }) => {
+/**
+ * Reply to a chat message of a bridged Session (docs/external-chat.md): the composer gets `#12 ` before its
+ * text. A row with several messages shows a native menu (at the pointer, or under the button for the keyboard).
+ */
+export const ReplyButton = ({ text }: { text: string }) => {
+  const targets = useMemo(() => replyTargets(text), [text]);
+  if (!targets.length) return null;
+  const onReply = (event: MouseEvent<HTMLElement>) => {
+    if (targets.length === 1) { requestReply(targets[0].id); return; }
+    const box = event.currentTarget.getBoundingClientRect(), point = event.detail > 0 ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
+    void window.hermesDesktop.showContextMenu(targets.map(target => ({ id: `reply-${target.id}`, label: target.label })), point.x, point.y)
+      .then(choice => { const target = targets.find(item => choice === `reply-${item.id}`); if (target) requestReply(target.id); }, () => {});
+  };
+  return <button type="button" aria-label="Reply" aria-haspopup={targets.length > 1 ? 'menu' : undefined} title="Reply to this message" onClick={onReply}><MessageIcon name="reply" /></button>;
+};
+
+/** Always-visible row under a final reply: Reply (bridged Sessions), Branch, Copy, References, Export, Retry. */
+export const MessageToolbar = ({ message, canRetry, running, branch, sources, side = false, toMain = false, reply = false }: { message: DesktopMessage; canRetry: boolean; running: boolean; branch: boolean; sources: boolean;
+  /** Side chat button (main Sessions with `thread_side`). */ side?: boolean; /** Send to main (side chat panels). */ toMain?: boolean;
+  /** Reply button (bridged Sessions): the row's chat messages. */ reply?: boolean }) => {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [list, setList] = useState<{ open: boolean; items?: readonly DesktopMessageSource[]; loading?: boolean; failed?: boolean }>({ open: false });
@@ -74,6 +95,7 @@ export const MessageToolbar = ({ message, canRetry, running, branch, sources, si
   const onRetry = () => { setNote(""); void window.hermesDesktop.retryLatest().catch(() => say("Could not retry. Try again.")); };
   return <div className="message-toolbar-wrap">
     <div className="message-toolbar" role="toolbar" aria-label="Message actions">
+      {reply && <ReplyButton text={message.text} />}
       {toMain && <button type="button" aria-label="Send to main" title="Put this reply into the session's message box" onClick={onToMain}><MessageIcon name="toMain" /></button>}
       {side && <SideChatButton refSeq={refSeq} running={running} />}
       {branch && <button type="button" aria-label="Branch" title="Branch into a new session" disabled={busy || running} aria-busy={busy} onClick={() => void onBranch()}><MessageIcon name="branch" /></button>}

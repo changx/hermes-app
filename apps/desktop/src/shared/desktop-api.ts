@@ -3,6 +3,7 @@ import type { DesktopUpdate } from "./snapshot-delta";
 import type { LabelDetail } from '../../../../packages/client/src/sessionLabels';
 import type { Automation, AutomationThread } from '../../../../packages/client/src/automations';
 import type { ConnectionGroups } from '../../../../packages/client/src/connectionGroups';
+import type { ThreadExternal } from '../../../../packages/client/src/externalChat';
 
 export type DesktopTabKind = 'new' | 'session' | 'automation' | 'automations' | 'remote-screen';
 export type DesktopPhase = "restoring" | "unpaired" | "pairing" | "connected";
@@ -42,6 +43,8 @@ export type DesktopThread = Readonly<{
   participated?: boolean;
   /** Side chats only (docs/side-chat.md): the source Session (qualified ID) and its anchor message. */
   sideOf?: Readonly<{ threadId: string; anchorRefSeq: number }>;
+  /** Bridged Sessions only (docs/external-chat.md): the outside chat that gets what the user types here. */
+  external?: ThreadExternal;
 }>;
 /** A scheduled job. IDs (job, channels, Threads) are qualified like every other desktop ID. */
 export type DesktopAutomation = Automation & Readonly<{ connectionKey?: string; connectionName?: string }>;

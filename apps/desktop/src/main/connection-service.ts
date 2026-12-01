@@ -333,6 +333,7 @@ export class DesktopConnectionService {
         ...(thread.origin === "automation" ? { origin: "automation" as const } : {}),
         ...(thread.participated === true ? { participated: true } : {}),
         ...(thread.side_of ? { sideOf: { threadId: thread.side_of.thread_id, anchorRefSeq: thread.side_of.anchor_ref_seq } } : {}),
+        ...(thread.external ? { external: thread.external } : {}),
         ...("last_message_at" in thread && typeof thread.last_message_at === "number" ? { lastMessageAt: thread.last_message_at } : {}),
       }))
       .sort((a, b) => Number(b.running === true) - Number(a.running === true) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));

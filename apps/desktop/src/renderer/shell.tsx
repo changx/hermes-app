@@ -27,6 +27,9 @@ import { setSessionTodo } from './todo-toggle';
 import { VaultPromptCard } from './vault-prompt-card';
 import type { DesktopAttachment, DesktopMessage, DesktopSnapshot, DesktopThread } from "../shared/desktop-api";
 import { SideMark, useSideChats } from './side-chats';
+import { externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
+import { onReplyRequest } from './reply-request';
+import { MessageIcon } from './message-toolbar';
 import { ATTACHMENT_SIZE_RULE } from "../shared/attachment-input";
 import { fileSizeLimit, namePastedFiles } from './pasted-files';
 
@@ -85,8 +88,9 @@ const RenameDialog = ({ thread, close }: { thread: DesktopSnapshot['threads'][nu
   </form></div>;
 };
 
-const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, sides }: { message: DesktopMessage; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
-  /** Side chat button; Send to main (in a side chat panel); this message's side chats (the anchor mark). */ side?: boolean; toMain?: boolean; sides?: readonly DesktopThread[] }) => {
+const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, reply = false, sides }: { message: SentRow<DesktopMessage>; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
+  /** Side chat button; Send to main (in a side chat panel); this message's side chats (the anchor mark). */ side?: boolean; toMain?: boolean; sides?: readonly DesktopThread[];
+  /** Bridged Session (docs/external-chat.md): chat messages have a Reply button. */ reply?: boolean }) => {
   const revealed = useRef(false);
   if (!hidden) revealed.current = true;
   // A never-opened process does not parse Markdown or initialize attachments.
@@ -109,14 +113,14 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
       </section>;
     })}</div>
     {message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
-    {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} />}
+    {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} reply={reply} />}
     {sides?.length ? <SideMark sides={sides} /> : null}
     {message.feedback && <div className="receipt">{message.feedback}</div>}
     {message.sendError && <div className="message-warning">{message.sendError}</div>}
     {warning ? <div className="receipt message-warning">{warning}{message.clientMessageId ? <button type="button" onClick={() => safely(window.hermesDesktop.retryMessage(message.clientMessageId!))}>Retry safely</button> : null}</div> : null}
     {/* Cancel sits in the time line. Its space is always reserved (an invisible placeholder when not queued),
         so the bubble keeps the same width and height when Cancel appears or disappears, even for short text. */}
-    {message.role === "user" && <div className="user-message-time">{message.receiptId && message.receiptState === "queued" ? <button type="button" className="user-message-cancel" aria-label="Cancel queued message" onClick={() => safely(window.hermesDesktop.cancelQueued(message.receiptId!))}>Cancel</button> : <span className="user-message-cancel user-message-cancel-slot" aria-hidden="true">Cancel</span>}{message.text && <UserMessageCopy text={message.text} />}<time className="message-time" dateTime={hasTime ? timestamp.toISOString() : undefined} title={hasTime ? timestamp.toLocaleString() : "Time unavailable"}>{chatClock(message.createdAt)}</time></div>}
+    {message.role === "user" && <div className="user-message-time">{message.receiptId && message.receiptState === "queued" ? <button type="button" className="user-message-cancel" aria-label="Cancel queued message" onClick={() => safely(window.hermesDesktop.cancelQueued(message.receiptId!))}>Cancel</button> : <span className="user-message-cancel user-message-cancel-slot" aria-hidden="true">Cancel</span>}{message.text && <UserMessageCopy text={message.text} />}{message.sentId !== undefined && <span className="user-message-sent" aria-label={`Sent as message ${message.sentId}`} data-tooltip={`Sent. It is message #${message.sentId} in the chat.`}>#{message.sentId}</span>}<time className="message-time" dateTime={hasTime ? timestamp.toISOString() : undefined} title={hasTime ? timestamp.toLocaleString() : "Time unavailable"}>{chatClock(message.createdAt)}</time></div>}
   </article></>;
 });
 
@@ -129,10 +133,26 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   const waiting = snapshot.interactions.length + (snapshot.vaultPrompts?.length ?? 0);
   const running = !waiting && ((!callbackEnded && !!snapshot.threads.find(thread => thread.id === snapshot.selectedThreadId)?.running) || hasWaitingRequest(workMessages));
   const groups = workGroups(workMessages, running);
+  const result = snapshot.threads.find(t => t.id === snapshot.selectedThreadId);
+  // Side chats (docs/side-chat.md): a panel has Send to main and no Branch or Side chat of its own.
+  const sideChats = useSideChats(snapshot), inSide = snapshot.sidePanel === true || !!result?.sideOf;
+  // A bridged Session (docs/external-chat.md) is a chat client: no agent turn runs in it, so nothing can be retried.
+  // A sent input, the bridge's answer and the returned chat line show as one row.
+  const bridged = !!result?.external && !inSide;
+  const shown = useMemo(() => bridged ? mergeSentRows(snapshot.messages) : { rows: snapshot.messages as readonly SentRow<DesktopMessage>[], alias: NO_REFS, merged: NO_MERGED }, [bridged, snapshot.messages]);
+  const rows = shown.rows;
   // Retry re-runs only the latest turn (core /retry): the last final reply with no later input.
-  const retryId = (() => { for (let i = snapshot.messages.length - 1; i >= 0; i--) { const m = snapshot.messages[i]; if (m.role === 'user') return undefined; if (m.role === 'assistant' && m.displayKind === 'final') return m.id; } return undefined; })();
+  const retryId = bridged ? undefined : (() => { for (let i = snapshot.messages.length - 1; i >= 0; i--) { const m = snapshot.messages[i]; if (m.role === 'user') return undefined; if (m.role === 'assistant' && m.displayKind === 'final') return m.id; } return undefined; })();
   const busyTurn = running || waiting > 0;
-  const dates = chatDateSeparators(workMessages);
+  const dates = chatDateSeparators(rows === snapshot.messages ? workMessages : rows.map(message => ({ key: message.id, role: message.role, kind: message.displayKind, seconds: message.createdAt })));
+  // A row that is not shown is found at the row that stands for it (unread result, search result, side chat marks).
+  const shownRef = (refSeq: number | undefined) => refSeq === undefined ? undefined : shown.alias.get(refSeq) ?? refSeq;
+  const sideMarks = useMemo(() => {
+    if (!shown.merged.size || !sideChats.byAnchor.size) return sideChats.byAnchor;
+    const marks = new Map(sideChats.byAnchor);
+    for (const [to, from] of shown.merged) { const all = [to, ...from].flatMap(ref => sideChats.byAnchor.get(ref) ?? []); if (all.length) marks.set(to, all); }
+    return marks;
+  }, [shown, sideChats.byAnchor]);
   const awaitingWork = !snapshot.loadingMessages && !waiting && needsWorkPlaceholder(workMessages, groups, running);
   const choiceKey = (group: WorkGroup) => `${snapshot.selectedThreadId}:${group.key}`;
   const list = useRef<HTMLDivElement>(null);
@@ -143,10 +163,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   const geometry = useRef({ height: 0, viewport: 0 });
   const previousSend = useRef(sendVersion);
   const [newCount, setNewCount] = useState(0);
-  const first = snapshot.messages[0]?.id ?? "";
-  const result = snapshot.threads.find(t => t.id === snapshot.selectedThreadId);
-  // Side chats (docs/side-chat.md): a panel has Send to main and no Branch or Side chat of its own.
-  const sideChats = useSideChats(snapshot), inSide = snapshot.sidePanel === true || !!result?.sideOf;
+  const first = rows[0]?.id ?? "";
   useLayoutEffect(() => {
     if (previousSend.current === sendVersion) return;
     previousSend.current = sendVersion;
@@ -168,7 +185,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   useEffect(() => {
     const root = list.current, id = snapshot.selectedThreadId;
     if (!active || !root || !id || !result?.completedUnread || !result.resultVersion || !result.resultRef || snapshot.loadingMessages) return;
-    const target = root.querySelector(`[data-result-ref="${result.resultRef}"]`);
+    const target = root.querySelector(`[data-result-ref="${shownRef(result.resultRef)}"]`);
     if (!target) return;
     const acknowledge = () => {
       if (document.visibilityState !== "visible" || !document.hasFocus()) return;
@@ -186,10 +203,10 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
     if (old.threadId !== snapshot.selectedThreadId) node.scrollTop = node.scrollHeight;
     else if (old.first && first !== old.first && old.count > 0) node.scrollTop += node.scrollHeight - old.height;
     else if (followingRef.current) node.scrollTop = node.scrollHeight;
-    else if (snapshot.messages.length > old.count) setNewCount((value) => value + snapshot.messages.length - old.count);
-    previous.current = { threadId: snapshot.selectedThreadId ?? "", first, height: node.scrollHeight, count: snapshot.messages.length };
+    else if (rows.length > old.count) setNewCount((value) => value + rows.length - old.count);
+    previous.current = { threadId: snapshot.selectedThreadId ?? "", first, height: node.scrollHeight, count: rows.length };
     geometry.current = { height: node.scrollHeight, viewport: node.clientHeight };
-  }, [active, first, following, snapshot.messages, snapshot.selectedThreadId, awaitingWork]);
+  }, [active, first, following, rows, snapshot.selectedThreadId, awaitingWork]);
   // A file search result opened this Session at one message: unfold its work group, then scroll it into view once.
   const focus = snapshot.focusMessage, shownFocus = useRef(0);
   const focusGroup = focus ? snapshot.messages.find(message => message.refSeq === focus.refSeq) : undefined;
@@ -202,12 +219,12 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   useLayoutEffect(() => {
     const root = list.current;
     if (!active || !root || !focus || shownFocus.current === focus.version || snapshot.loadingMessages || snapshot.loadingHistory) return;
-    const target = root.querySelector<HTMLElement>(`[data-result-ref="${focus.refSeq}"]`);
+    const target = root.querySelector<HTMLElement>(`[data-result-ref="${shownRef(focus.refSeq)}"]`);
     if (!target || target.hidden) return;
     shownFocus.current = focus.version;
     followingRef.current = false; setFollowing(false);
     target.scrollIntoView({ block: "center" });
-    setFocusedRef(focus.refSeq);
+    setFocusedRef(shownRef(focus.refSeq));
   });
   useEffect(() => {
     if (focusedRef === undefined) return;
@@ -239,8 +256,8 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
         {snapshot.loadingHistory ? <div className="history-loading-status" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" />Loading messages…</div> : <button className="load-older" type="button" onClick={() => safely(window.hermesDesktop.loadOlder())}>Load all earlier messages</button>}
       </div> : null}
       {/* Loading never hides messages already shown (an unsent first message stays in place). */}
-      {snapshot.loadingMessages && !snapshot.messages.length && !snapshot.errorMessage ? <div className="conversation-empty" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" /><h3>Loading messages…</h3></div> : snapshot.messages.length ? snapshot.messages.map((message, index) => {
-        const previous = snapshot.messages[index - 1];
+      {snapshot.loadingMessages && !snapshot.messages.length && !snapshot.errorMessage ? <div className="conversation-empty" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" /><h3>Loading messages…</h3></div> : rows.length ? rows.map((message, index) => {
+        const previous = rows[index - 1];
         const continuation = message.role === "assistant" && previous?.role === "assistant" && !message.displayKind && !previous.displayKind;
         const group = groups.get(message.id);
         const expanded = group ? workIsExpanded(group, workChoices[choiceKey(group)]) : true;
@@ -249,7 +266,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
           {group?.key === message.id && <div className="work-heading"><button type="button" className="work-toggle" aria-expanded={expanded} onClick={() => setWorkChoices(old => ({ ...old, [choiceKey(group)]: { completion: group.completion, expanded: !expanded } }))}>{group.label}<span className="work-chevron" aria-hidden="true">{expanded ? '\ue001' : '\ue002'}</span></button></div>}
           <MessageRow message={message} continuation={continuation} hidden={!expanded} focused={focusedRef !== undefined && message.refSeq === focusedRef} toolbar canRetry={message.id === retryId} running={busyTurn}
             branch={snapshot.supportsThreadBranch === true && !inSide} sources={snapshot.supportsMessageSources === true}
-            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} sides={message.refSeq !== undefined ? sideChats.byAnchor.get(message.refSeq) : undefined} />
+            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} reply={bridged} sides={message.refSeq !== undefined ? sideMarks.get(message.refSeq) : undefined} />
         </div>;
       }) : !snapshot.errorMessage ? <div className="conversation-empty"><div className="empty-mark" aria-hidden="true">H</div><h3>No messages yet</h3><p>This conversation is ready when you are.</p></div> : null}
       {awaitingWork && <div className="work-heading awaiting-agent-work" role="status"><span className="work-toggle">Working<span className="work-chevron" aria-hidden="true">{'\ue001'}</span></span></div>}
@@ -260,6 +277,8 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
 }, (before,after) => before.active === after.active && before.sendVersion === after.sendVersion && before.snapshot.threads === after.snapshot.threads && before.snapshot.messages === after.snapshot.messages && before.snapshot.selectedThreadId === after.snapshot.selectedThreadId && before.snapshot.canLoadOlder === after.snapshot.canLoadOlder && before.snapshot.connectionState === after.snapshot.connectionState && before.snapshot.loadingMessages === after.snapshot.loadingMessages && before.snapshot.loadingHistory === after.snapshot.loadingHistory && before.snapshot.errorMessage === after.snapshot.errorMessage
   && before.snapshot.interactions.length === after.snapshot.interactions.length && (before.snapshot.vaultPrompts?.length ?? 0) === (after.snapshot.vaultPrompts?.length ?? 0) && before.snapshot.focusMessage?.version === after.snapshot.focusMessage?.version && before.snapshot.supportsThreadBranch === after.snapshot.supportsThreadBranch && before.snapshot.supportsMessageSources === after.snapshot.supportsMessageSources
   && before.snapshot.supportsThreadSide === after.snapshot.supportsThreadSide && before.snapshot.sidePanel === after.snapshot.sidePanel);
+
+const NO_REFS: ReadonlyMap<number, number> = new Map(), NO_MERGED: ReadonlyMap<number, readonly number[]> = new Map();
 
 // Textarea height inside the composer card: one line plus top padding, growing to about eight lines.
 const COMPOSER_INPUT_MIN = 48;
@@ -303,6 +322,12 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
     drafts.set(threadId, next); setText(next);
     requestAnimationFrame(() => { const field = input.current; if (!field) return; field.focus({ preventScroll: true }); field.setSelectionRange(next.length, next.length); field.scrollTop = field.scrollHeight; });
   }), [threadId, snapshot.sidePanel]);
+  // Reply to a chat message of a bridged Session: `#12 ` goes before the draft and the cursor to its end; nothing is sent.
+  useEffect(() => !threadId ? undefined : onReplyRequest(id => {
+    const next = replyDraft(drafts.get(threadId) ?? '', id);
+    drafts.set(threadId, next); setText(next);
+    requestAnimationFrame(() => { const field = input.current; if (!field) return; field.focus({ preventScroll: true }); field.setSelectionRange(next.length, next.length); field.scrollTop = field.scrollHeight; });
+  }), [threadId]);
   // The textarea is disabled while a send/upload runs, which drops focus. Restore it afterwards.
   useEffect(() => {
     if (busy || !restoreFocus.current) return;
@@ -363,7 +388,10 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   const remove = (attachment: DesktopAttachment) => {
     const next = attachments.filter(({ id }) => id !== attachment.id); setAttachments(next); if (threadId) draftAttachments.set(threadId, next); safely(window.hermesDesktop.deleteUnattachedAttachment(attachment.id));
   };
-  const running = snapshot.threads.find(({ id }) => id === threadId)?.running ?? false;
+  const thread = snapshot.threads.find(({ id }) => id === threadId);
+  const running = thread?.running ?? false;
+  // A bridged Session (docs/external-chat.md): the text goes to the outside chat. The composer names it; a side chat's text goes to the agent.
+  const target = useMemo(() => thread?.external && !thread.sideOf && snapshot.sidePanel !== true ? externalTarget(thread.external, thread.title) : undefined, [thread?.external, thread?.sideOf, thread?.title, snapshot.sidePanel]);
   const online = snapshot.connectionState === "online";
   const active = online && snapshot.interactions.length === 0 && !snapshot.vaultPrompts?.length;
   return <footer className="composer" aria-label="Message composer" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) safely(attach([...event.dataTransfer.files])); }}>
@@ -378,10 +406,11 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
     {/* ChatGPT-style input card: attachments, borderless textarea, then a tool row with plus and a round send button. */}
     <div className="composer-box" onClick={event => { if (event.target === event.currentTarget || event.target === toolbar.current) input.current?.focus(); }}>
       {attachments.length ? <div className="composer-attachments">{attachments.map(item => <span className="composer-attachment" key={item.id}><AttachmentThumbnail attachment={item} />{item.name}<button type="button" disabled={busy} aria-label={`Remove ${item.name}`} onClick={() => remove(item)}>×</button><button type="button" aria-label={`Preview ${item.name}`} onClick={() => { setError(''); void window.hermesDesktop.previewAttachment(item.id).catch(() => { if (mounted.current) setError('The file could not be previewed.'); }); }}>Preview</button></span>)}</div> : null}
-      <textarea ref={input} rows={1} aria-label="Message" placeholder={threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId || busy} value={text} onChange={event => update(event.target.value)} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
+      <textarea ref={input} rows={1} aria-label="Message" placeholder={target ? target.placeholder : threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId || busy} value={text} onChange={event => update(event.target.value)} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
       <div className="composer-toolbar" ref={toolbar}>
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
-        <button type="button" className="send-button" aria-label="Send message" title="Send message" onClick={() => safely(submit())} disabled={!threadId || busy || (!text.trim() && !attachments.length)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
+        {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}
+        <button type="button" className="send-button" aria-label="Send message" title={target ? `Send ${target.label.replace(/^To /, 'to ')}` : "Send message"} onClick={() => safely(submit())} disabled={!threadId || busy || (!text.trim() && !attachments.length)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
       </div>
     </div>
   </footer>;
