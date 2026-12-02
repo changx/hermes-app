@@ -11,6 +11,14 @@
   - team01：`releases/0.2.66` 哈希与本机一致，`current` 从 0.2.65 切到 0.2.66；重启前确认没有运行中的 turn（最近一次 turn 09:26:39 UTC 结束），Gateway 重启（PID 1070151 → 1640224，2026-11-14 09:30:45 UTC）。`branching`、`storage`、`adapter` 在 09:30:46 由 `releases/0.2.66` 导入。guojingyu、jamie、sites、wangsheng、zhaozhidan 回环检查：无 token 401，有 token 200，`thread_branch` capability 存在。
   - 回滚：`current` 切回 `releases/0.2.65`，再重启 Gateway。
   - 本机：Gateway 已重启（PID 2831098 → 2898973，2026-11-14 01:28:21 PST），01:28:28 由 `releases/0.2.66` 导入 `branching`、`storage`。待办：在压缩过的 Thread 上实测 branch。
+- 修复（插件 v0.2.73，2026-12-01，Jamie 同意「先扩展再 fork」）：压缩过的 Thread 从较早的回复 branch 或开 side chat，返回 `anchor_unavailable`（jamie `th_70a513e4fffb45a084f93e6f`，4 次）。原因：核心就地压缩把原行标为 `active=0, compacted=1`，再把近期消息作为新行复制到摘要之后；App 的 ref 仍指向原行 id，插件只按 row id 在活动行中查找锚点。现在分两种情况：
+  - 锚点仍在模型上下文中（摘要之后的近期消息副本）：按核心的 `display_identity`（角色、内容、时间戳、工具字段；核心去重压缩代际用的同一身份）找到活动副本，照常 branch。上下文是摘要加锚点之前的近期消息。
+  - 锚点已被摘要覆盖：摘要也包含锚点之后的内容，不能沿用。插件把 clone 换成源 session 中锚点及之前的原文：取 `active=1 OR compacted=1` 的行，每条逻辑消息取第一行，按 id 排序，到锚点为止；锚点之前生成的旧摘要保留（只覆盖更早的内容）。替换用核心方法：`rewind_to_message`（带 `expected_active_ids`）停用 clone 的副本，`append_messages_batch` 按核心 `/branch` 的 `_branch_row` 写入原文。超过上下文上限时，分支的后续 turn 由核心照常压缩。
+  - 失败时，除归档新 Thread 外，也归档并结束它自己的 clone session（`end_reason = branch_failed`），不留孤儿 session。
+  - 测试：`tests/p1/branch_thread_probe.py` 第 6 步（真实 GatewayRunner、核心 `archive_and_compact`）：从近期消息副本 branch 得到摘要加该轮；从被摘要的回复 branch 只得到该轮原文，后续请求中没有摘要和之后的轮次；强制失败后新 Thread 和 clone session 都已归档、结束。jamie 真实数据只读检查：seq `28678` 解析到活动副本 `498493`；被摘要的回复（行 `498426`）扩展为 324 行原文，最后一行是锚点。
+  - 发布（Jamie「可以」）：插件 `main` `8e3a675`，tag `v0.2.73`；安装到 `~/.hermes/plugin-releases/hermes-app/releases/0.2.73`（与 `git archive v0.2.73` 相同，另加 `README.txt`），`current` 从 `releases/0.2.72` 切到 `releases/0.2.73`，emma、hermes-app-dev、jamie、nan、space、wangyu 都已指向它。无数据库结构变化。`adapter.py` sha256 `7e192b4e…`，`branching.py` sha256 `908c427b…`。完整 P1（依次运行，同一环境）：`main` 32 failed / 428 passed，候选 32 failed / 428 passed；各有一项不同（`test_runner.py::test_real_runner_loopback[preflight]`、`test_interaction_runner.py::test_real_interactions_stop_attachment_search_cron`），单独重跑 3 次在两边都通过（preflight 在候选上 1 次失败），属不稳定测试。分支相关测试在运行中的核心 `8ad039618d` 上通过（Python 3.14 运行时）。
+  - 生效：下次重启 `hermes-gateway.service` 后。安装时运行中的 Gateway 是 PID 1005383（2026-11-30 23:59:27 PST 启动），仍是 0.2.72。
+  - 回滚：`current` 切回 `releases/0.2.72`，再重启 Gateway。
 
 另见 [side-chat.md](side-chat.md)：附属于源 Thread 的子讨论（草案）。
 
@@ -21,7 +29,7 @@
 - 新 Thread 显示锚点及之前的完整历史；授权新 Thread 读取原 Thread 的附件。
 - 原 Thread 显示一条链接到新 Thread 的提示；新 Thread 顶部显示链接回原 Thread 的提示。
 - 上下文使用完整原文（核心 transcript 副本），不复用原 Thread 的 LCM 摘要。
-- 复制 transcript 由核心 `/branch` 完成；插件只负责创建、绑定和展示 App Thread，不自行复制模型历史。
+- 复制 transcript 由核心 `/branch` 完成；插件负责创建、绑定和展示 App Thread。例外（2026-12-01）：锚点已被压缩摘要覆盖时，插件用核心 `SessionDB` 方法把 clone 换成锚点及之前的原文（先扩展再 fork），因为摘要包含锚点之后的内容。
 - 每条最终回复下方有常驻 toolbar（手机与桌面都常驻）：Branch、Copy、References、Export、Retry。
   - References：本轮 Agent 实际打开读取的网页（`web_extract`、浏览器导航），以及回复正文引用的链接。只出现在搜索结果里、没有打开的链接不算。
   - Export：导出这一条消息。话题的“…”菜单（桌面为 Session 工具栏）提供导出整个话题。
@@ -55,6 +63,7 @@
 
 - 原 Thread 运行中不能分支（核心 `/branch` 只在空闲时执行）。
 - 锚点必须在原 Thread 当前 session 中；`/new` 之前的历史不属于当前模型上下文，不复制。
+- 从被摘要覆盖的回复 branch 时，分支上下文是该回复之前的全部原文，可能接近上下文上限；分支的第一次 turn 可能先由核心压缩。
 - 原 Thread 中的命令回复和系统提示不复制（不属于模型上下文）。
 - 带附件的用户消息显示核心的附件说明文字（例如 `[The user sent a text document: …]`）；原 Thread 已经如此，分支保持一致。这是现有显示问题，另行处理。
 - 手机端导出使用系统分享（文本），不是 .md 文件；桌面端保存为 .md 文件。
