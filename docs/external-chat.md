@@ -214,3 +214,27 @@ Jamie 的要求：所有聊天默认 `decide`，私聊也一样；自动回复�
 - **v0.1.152 发布后的检查（2026-12-01 00:02 PST）：** Gateway 在 2026-11-30 23:59:27 PST 重启后运行插件 0.2.72；9 个桥接 Thread 的 `external.auto_reply` 与 daemon 的设置一致；在 jacob 的 `James` 上用隐藏命令切换关 → 开，各 0.07 秒，聊天中没有新行，scope 和模型不变。这次切换用管理 token；配对设备的路径只在测试 Gateway 上验证过。
 - **回滚：** 桌面装回 v0.1.152；iOS `publish.mjs rollback --runtime b32a4b59… --to b50b90ff-7391-4773-a608-83365bb47efc`。
 - **没有做：** Jamie 的 Mac 和 iPhone 上的实际外观。
+
+### 2026-12-03 回复模式（Jamie「合并发布」）
+
+- **插件：** hermes-app-plugin `v0.2.74`（`7e68ad0`，功能 `1b5f2c6`）。`current` 指向 `releases/0.2.74`，涉及 emma、hermes-app-dev、jamie、nan、space、wangyu。`diff -rq` 与 `git archive v0.2.74` 只差 `README.txt`。Gateway 重启后生效（新 capability `thread_external_reply_modes`）。
+- **tg-userbot：** `master` `6937011`（tg_bridge 插件 0.4.0，`/tg-reply off|decide|mentions|all`）。两个 daemon 在 05:30:47 PST 重启，迁移 `reply_decide` 已执行：
+  - jacob：`core team`、`James` 原来已是 auto/decide，只清除了过期的暂停。
+  - nan：`ACE & Frank`（-5240852981）manual → decide；`joyful`（-5580409318）、`quickrender`（-5399932339）、单聊 `Frank`（9021069606）新增 auto/decide；其余 3 个已是 auto/decide。
+  - 绑定按 level 2（无模式）重新发送。Gateway 重启后，daemon 的 `maintain` 读到新 capability，再按 level 3 发送带模式的绑定。
+  - 迁移前的库备份：`~/.hermes/profiles/hermes-app-dev/workspace/tg-userbot-backup-20261203-053034/`。
+- **提交：** `3d9f2d7`（客户端与文档）、`d422fb5`（依赖修复）、`1ba3fbd`（版本）。`main` 和 tag `v0.1.154` 在 `1ba3fbd`。
+- **依赖修复：** `npm audit` 报告 ws 7.0.0–7.5.13 / 8.0.0–8.22.2 的 GHSA-37g9-w4hg-h9qr（自动 pong 导致内存耗尽）和 minimatch 7.4.0–11.0.7 的三个公告。升级：ws 7.5.14（根 dev）、8.23.1（桌面）；minimatch override 11.0.10；`@electron/asar` 4.3.4（现在原生要求 glob ^14、minimatch ^11）。`npm audit` 0。`apps/mobile` 的锁文件没有改。
+- **测试：** client 183/183；手机 tsc、`npm test`、iOS 和 Android export 通过；桌面 347 项中 9 项失败，8 项在 `origin/main` 的干净 worktree 上同样失败（本机 Chromium 环境），另 1 项（`native-electron`、`browser-window-native`）单独重跑通过。tg-userbot 132 通过；真实 Gateway E2E（候选插件 + 本次 SDK）2/2。插件 P1 12 失败 / 451 通过，与 `main` 相同。
+- **桌面：** v0.1.154 在 Mac mini 一次构建通过。
+  - Mac mini：347 项测试，276 通过，0 失败，71 跳过；`npm audit` 0。
+  - 签名：`Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `315207fc-7fcb-4940-b586-d8b21ed36b33` `"status":"Accepted"`；`The staple and validate action worked!`；`source=Notarized Developer ID`。
+  - `App code SHA-256` 的 12 个 dist 文件与本机在 tag 上的构建全部相同；DMG 的 `.sha256` 校验通过。应用内更新源发布了 `Hermes-0.1.154-macOS-arm64.zip`（sha256 `b9dc4dd4…`），删除了 0.1.152 的 zip；Release 只保留 v0.1.154 和 v0.1.153。
+- **Expo：** 运行目录在 `1ba3fbd`，`hermes-app-expo.service` PID 1079785 → 3489304。公开 bundle 中 `choose how the agent replies` 在 iOS 和 Android 都是 0 → 1；`showActionSheetWithOptions` iOS 8 → 9，Android 6 → 6（iOS 专用分支）。
+- **iOS：** 签名更新 `eae3ac2f-bedb-45fe-b561-47c1dc1177e3`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`。没有新的 TestFlight build；已安装的 App 在下次冷启动时下载这个更新。
+- **回滚：**
+  - 桌面装回 v0.1.153。
+  - iOS：`publish.mjs rollback --runtime b32a4b59… --to 4a968695-ca4f-4ad5-8373-befcf6aa4634`。
+  - 插件：`current` 指回 `releases/0.2.73` 并重启 Gateway；然后在两个 tg-userbot 库中设 `bridge_threads.bound=0` 并重启两个 daemon。原因：v0.2.73 原样返回已存的 `auto_reply`，带模式的绑定会留下，而 v0.2.73 拒绝 v0.1.154 客户端发出的模式命令；daemon 重新发送不带模式的绑定。
+  - tg-userbot：`git checkout -B master e25f540`，用上面的备份恢复两个库，重启两个 daemon 和 Gateway（tg_bridge 插件链接到仓库源码）。
+- **没有做：** Gateway 重启（Jamie 执行）；重启后的 level 3 绑定和真实账号上的模式切换；Jamie 的 Mac 和 iPhone 上的实际外观。
