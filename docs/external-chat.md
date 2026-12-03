@@ -84,6 +84,23 @@ Jamie 在 2026-11-30 确认做四项：
 - 桌面：按钮在工具行，目标的右边。悬停时显示完整说明。手机：按钮在目标行的右端。
 - 没有按钮的情况：桥接没有给出状态（旧的 tg-userbot 或旧的插件）、普通 Session、side chat。
 
+### 7. 回复模式（2026-12-02）
+
+Jamie 的要求：所有聊天默认 `decide`，私聊也一样；自动回复开关可以设置回复模式。桥接给出回复模式时（插件 `thread_external_reply_modes`，tg-userbot 2026-12-02 起），按钮不再直接开关，而是打开一个菜单：
+
+| 模式 | 菜单文字 | 意思 |
+|---|---|---|
+| `off` | Off | 关闭自动回复 |
+| `decide` | When needed | 判定模型判断需要时才处理（默认） |
+| `mentions` | When mentioned | 群里只在 @ 或回复本账号时处理；私聊没有这一项 |
+| `all` | Every message | 每批消息都处理 |
+
+- 按钮文字：开时 `Auto-reply: when needed`（模式名），关时 `Auto-reply off`，暂停时 `Auto-reply paused`。圆点颜色同第 6 节。
+- 菜单中当前模式有勾。暂停时选当前模式就是立刻恢复。关掉菜单不发任何请求。
+- 桌面：系统菜单，出现在按钮下面。iPhone：底部的操作表，最后一项 Cancel。Android：系统对话框最多三个按钮，所以列出其他模式；暂停时第一项是 `Resume: <当前模式>`。
+- 菜单项和命令都来自桥接。客户端只提交桥接声明过的命令（`/tg-reply off|decide|mentions|all`），服务器也只接受这些隐藏命令。
+- 旧的客户端仍是开/关按钮：开 = `/tg-reply on`（保留当前模式），关 = `/tg-reply off`。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。
@@ -147,6 +164,12 @@ Jamie 在 2026-11-30 确认做四项：
 - 共享 client：`external-chat.test.mjs` 新增 1 项（`externalMark` 的文字和状态）。
 - 桌面：`external-auto-reply-ui.test.mjs` 新增 1 项（Chromium，生产组件 `NativeWorkspace`）：三种状态的文字和圆点颜色；圆点在纸飞机右下角、在行内、不碰标题；没有状态时只有纸飞机；暂停到时间自己变；行上的状态变化时标记跟着变；Recents 行相同。
 - 手机：`tests/external-mark.test.mjs` 2 项，`tests/external-chat.test.mjs` 新增 1 项（Recents 和 Todo 行带状态）。
+### 回复模式（本机，2026-12-02）
+
+- 共享 client：`external-chat.test.mjs` 新增 2 项（`mode`/`modes` 的解析、按钮文字和菜单项、`autoReplyCommand`），`switchAutoReply` 测试新增按模式提交和未知模式不发请求。
+- 桌面：`external-auto-reply-ui.test.mjs` 新增 1 项（Chromium，生产组件）：按钮文字、`aria-haspopup`、菜单项和勾、选择后的请求、关掉菜单不请求、暂停时选当前模式；`session-menu.test.mjs` 增加菜单项 `checked` 的校验。
+- 手机：`auto-reply-button.test.mjs` 新增 1 项：iOS 操作表、Cancel、选择后的请求、Android 对话框的三项和暂停时的 Resume。
+
 
 ## 发布记录
 

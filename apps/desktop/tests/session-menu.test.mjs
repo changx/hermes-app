@@ -45,6 +45,10 @@ test('main process accepts only plain items and separators', () => {
     assert.throws(() => contextMenuItems(bad), /Invalid desktop request/);
   // Extra fields (roles, accelerators, submenus) are dropped, not passed to Electron.
   assert.deepEqual(contextMenuItems([{ id: 'a', label: 'x', role: 'quit', submenu: [] }]), [{ id: 'a', label: 'x', enabled: true }]);
+  // A check mark (the current reply mode) is a plain boolean.
+  assert.deepEqual(contextMenuItems([{ id: 'a', label: 'x', checked: true }, { id: 'b', label: 'y', checked: false }]),
+    [{ id: 'a', label: 'x', enabled: true, checked: true }, { id: 'b', label: 'y', enabled: true, checked: false }]);
+  assert.throws(() => contextMenuItems([{ id: 'a', label: 'x', checked: 'yes' }]), /Invalid desktop request/);
   assert.deepEqual(menuPosition(10.4, -3), { x: 10, y: 0 });
   assert.deepEqual(menuPosition(Number.NaN, 4), {});
 });

@@ -1425,9 +1425,9 @@ export class DesktopConnectionService {
   }
 
   /** Auto-reply switch of a bridged Session (docs/external-chat.md). The bridge writes the new state to the Thread row. */
-  async switchAutoReply(on: boolean, threadId = this.selectedThreadId): Promise<void> {
+  async switchAutoReply(choice: boolean | string, threadId = this.selectedThreadId): Promise<void> {
     if (!threadId) return;
-    try { await this.requireClient().switchAutoReply(threadId, on, `sw_${randomUUID()}`); }
+    try { await this.requireClient().switchAutoReply(threadId, choice, `sw_${randomUUID()}`); }
     catch { this.actionError("Auto-reply could not be changed. Try again."); }
   }
 

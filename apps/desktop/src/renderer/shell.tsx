@@ -4,7 +4,7 @@ import { SettingsButton } from './settings';
 import { TooltipLayer } from './tooltip';
 import { ErrorBanner } from './error-banner';
 import { ProjectDialog } from './project-dialog';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { LocalDraftMap } from "../../../../packages/client/src/localDraftMap";
 import { useDesktopSnapshot } from "./desktop-store";
 import { MessageContent } from "./message-content";
@@ -396,7 +396,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   const active = online && snapshot.interactions.length === 0 && !snapshot.vaultPrompts?.length;
   // The chat's auto-reply (docs/external-chat.md): the bridge keeps the state on the Thread; a press asks it to switch.
   const auto = target ? thread?.external?.auto_reply : undefined;
-  const autoKey = auto ? `${threadId}:${auto.state}:${auto.paused_until ?? ''}` : '';
+  const autoKey = auto ? `${threadId}:${auto.state}:${auto.paused_until ?? ''}:${auto.mode ?? ''}:${auto.modes?.map(m => `${m.id}=${m.label}`).join(',') ?? ''}` : '';
   const [clock, setClock] = useState(0);
   const autoSwitch = useMemo(() => auto ? autoReplySwitch(auto, Date.now() / 1000) : undefined, [autoKey, clock]);
   // A pause ends by time, without a new row: draw again at that moment.
@@ -408,11 +408,19 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   // After a press the button waits for the new state on the Thread row (at most a few seconds).
   const [switching, setSwitching] = useState('');
   useEffect(() => { if (switching && switching !== autoKey) setSwitching(''); }, [switching, autoKey]);
-  const switchAuto = () => {
-    if (!autoSwitch || switching) return;
+  const ask = (choice: boolean | string) => {
     const pressed = autoKey; setSwitching(pressed);
     const release = () => setTimeout(() => { if (mounted.current) setSwitching(value => value === pressed ? '' : value); }, 4000);
-    void window.hermesDesktop.switchAutoReply(autoSwitch.next === 'on').then(release, () => { if (mounted.current) setSwitching(''); });
+    void window.hermesDesktop.switchAutoReply(choice).then(release, () => { if (mounted.current) setSwitching(''); });
+  };
+  const switchAuto = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (!autoSwitch || switching) return;
+    const choices = autoSwitch.choices;
+    if (!choices) { ask(autoSwitch.next === 'on'); return; }
+    // Reply modes: a menu under the button; the current mode has a check mark (choosing it again also ends a pause).
+    const box = event.currentTarget.getBoundingClientRect(), point = event.detail > 0 ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
+    void window.hermesDesktop.showContextMenu(choices.map((choice, index) => ({ id: `reply-mode-${index}`, label: choice.label, checked: choice.current })), point.x, point.y)
+      .then(id => { const choice = choices.find((_, index) => id === `reply-mode-${index}`); if (choice && mounted.current) ask(choice.id); }, () => {});
   };
   const autoHint = autoSwitch ? `${autoSwitch.status} Click to ${autoSwitch.action}.` : '';
   return <footer className="composer" aria-label="Message composer" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) safely(attach([...event.dataTransfer.files])); }}>
@@ -431,7 +439,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
       <div className="composer-toolbar" ref={toolbar}>
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
         {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}
-        {autoSwitch && <button type="button" className={`composer-auto composer-auto-${autoSwitch.mode}`} aria-pressed={autoSwitch.mode === 'on' ? true : autoSwitch.mode === 'off' ? false : 'mixed'} aria-label={autoHint} data-tooltip={autoHint} disabled={!online || !!switching} aria-busy={!!switching} onClick={switchAuto}><span className="composer-auto-dot" aria-hidden="true" /><span className="composer-auto-label">{autoSwitch.label}</span>{autoSwitch.until ? <span className="composer-auto-until">{autoSwitch.until}</span> : null}</button>}
+        {autoSwitch && <button type="button" className={`composer-auto composer-auto-${autoSwitch.mode}`} aria-haspopup={autoSwitch.choices ? 'menu' : undefined} aria-pressed={autoSwitch.choices ? undefined : autoSwitch.mode === 'on' ? true : autoSwitch.mode === 'off' ? false : 'mixed'} aria-label={autoHint} data-tooltip={autoHint} disabled={!online || !!switching} aria-busy={!!switching} onClick={switchAuto}><span className="composer-auto-dot" aria-hidden="true" /><span className="composer-auto-label">{autoSwitch.label}</span>{autoSwitch.until ? <span className="composer-auto-until">{autoSwitch.until}</span> : null}</button>}
         <button type="button" className="send-button" aria-label="Send message" title={target ? `Send ${target.label.replace(/^To /, 'to ')}` : "Send message"} onClick={() => safely(submit())} disabled={!threadId || busy || (!text.trim() && !attachments.length)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
       </div>
     </div>

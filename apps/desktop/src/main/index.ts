@@ -384,7 +384,8 @@ const registerDesktopApi = (): void => {
     if (page && Number.isFinite(x) && Number.isFinite(y)) { const origin = tabs!.contentOrigin(); x = (x as number) + origin.x; y = (y as number) + origin.y; }
     return new Promise<string | null>(resolve => {
       let settled = false; const finish = (id: string | null) => { if (!settled) { settled = true; resolve(id); } };
-      Menu.buildFromTemplate(entries.map(item => 'separator' in item ? { type: 'separator' as const } : { label: item.label, enabled: item.enabled !== false, click: () => finish(item.id) }))
+      Menu.buildFromTemplate(entries.map(item => 'separator' in item ? { type: 'separator' as const } : { label: item.label, enabled: item.enabled !== false,
+        ...(item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }), click: () => finish(item.id) }))
         // macOS can report the close before the click; a short wait lets the click win.
         .popup({ window: owner, ...menuPosition(x, y), callback: () => setTimeout(() => finish(null), 150) });
     });
@@ -580,7 +581,8 @@ const registerDesktopApi = (): void => {
   handle("desktop:export-conversation", async (event) => service.exportConversation(target(event)));
   handle("desktop:retry-latest", async (event) => { await service.retryLatest(target(event)); });
   handle("desktop:stop-thread", async (event) => { await service.stopThread(target(event)); });
-  handle("desktop:switch-auto-reply", async (event, on: unknown) => { if (typeof on !== 'boolean') throw new Error('Invalid desktop request'); await service.switchAutoReply(on, target(event)); });
+  // true/false = on/off; a string = the id of a reply mode that the bridge declared (the SDK checks it against the Thread).
+  handle("desktop:switch-auto-reply", async (event, choice: unknown) => { if (typeof choice !== 'boolean' && !(typeof choice === 'string' && /^[a-z][a-z0-9_-]{0,15}$/.test(choice))) throw new Error('Invalid desktop request'); await service.switchAutoReply(choice, target(event)); });
   handle("desktop:cancel-queued", async (event, id: unknown) => { await service.cancelQueued(text(id, 200), target(event)); });
   handle("desktop:answer-vault-prompt", (event, id: unknown, answer: unknown) => service.answerVaultPrompt(text(id, 200), vaultAnswer(answer), target(event)));
   handle("desktop:answer-interaction", async (event, id: unknown, choice: unknown) => { await service.answerInteraction(text(id, 200), text(choice, 4000), target(event)); });

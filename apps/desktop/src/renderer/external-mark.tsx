@@ -9,7 +9,7 @@ import { MessageIcon } from './message-toolbar';
 export function ExternalThreadMark({ external }: { external: ThreadExternal }) {
   const auto = external.auto_reply;
   const [clock, setClock] = useState(0);
-  const view = useMemo(() => externalMark(external, Date.now() / 1000), [external.source, auto?.state, auto?.paused_until, clock]);
+  const view = useMemo(() => externalMark(external, Date.now() / 1000), [external.source, auto?.state, auto?.paused_until, auto?.mode, auto?.modes, clock]);
   // A pause ends by time, without a new row: draw again at that moment.
   useEffect(() => {
     if (view.endsIn === undefined) return;

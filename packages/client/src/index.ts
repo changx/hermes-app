@@ -17,8 +17,8 @@ export type { SessionTextHit, SessionTextPage, SessionTextRefinement } from './s
 export { threadModelOptions, threadModelLabel, threadModelKey, threadModelRequest, threadModelSwitchCommand, type ThreadModelOption } from './threadModel';
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
-import { parseThreadExternal, type ThreadExternal } from './externalChat';
-export { parseThreadExternal, parseAutoReply, autoReplySwitch, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
+import { autoReplyCommand, parseThreadExternal, type ThreadExternal } from './externalChat';
+export { parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type ExternalReplyMode, type AutoReplyChoice, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
 export type { ConditionalHeaders, WorkspaceApi, WorkspaceState, WorkspaceEntry, WorkspacePage, AgentsDocument, ChannelAttachmentPage } from './workspace';
@@ -677,13 +677,14 @@ export class HermesClient {
   async answerVaultPrompt(item:VaultPrompt,answer:VaultPromptAnswer):Promise<void> {try{await this.call('POST','/v1/threads/'+idPath(item.thread_id)+'/vault-prompts/'+idPath(item.id)+'/answer',{generation:item.generation,...answer})}catch(error){if(error instanceof HttpError&&error.status===400)throw error;if(this.vaultPrompts.delete(item.id))this.changed();throw error}if(this.vaultPrompts.delete(item.id))this.changed()}
   /**
    * The auto-reply switch of a bridged Thread (docs/external-chat.md). Submits the command that the bridge declared
-   * for `on` or `off` as a hidden automated input, so the switch leaves no rows in the mirrored chat, and waits until
+   * for `on` or `off` (`true`/`false`), or for a reply mode (its id), as a hidden automated input, so the switch leaves no rows in the mirrored chat, and waits until
    * it ran. The new state arrives on the Thread row. `requestId` makes a retry of the same press safe.
    */
-  async switchAutoReply(threadId: string, on: boolean, requestId: string, signal?: AbortSignal): Promise<void> {
+  async switchAutoReply(threadId: string, choice: boolean | string, requestId: string, signal?: AbortSignal): Promise<void> {
     const auto = this.threads.get(threadId)?.external?.auto_reply;
-    if (!auto || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid switch');
-    const sent = await this.call('POST','/v1/threads/'+idPath(threadId)+'/messages',{client_message_id:requestId,text:on?auto.on_command:auto.off_command,automated:true,hidden:true},signal);
+    const text = auto ? autoReplyCommand(auto, choice) : undefined;
+    if (!text || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid switch');
+    const sent = await this.call('POST','/v1/threads/'+idPath(threadId)+'/messages',{client_message_id:requestId,text,automated:true,hidden:true},signal);
     // Not a message of the conversation: the receipt is read here and never stored with the Session's receipts.
     let receipt = obj(sent.receipt); const id = str(receipt.id);
     for (let tries = 0; (receipt.state === 'queued' || receipt.state === 'running' || receipt.state === 'received') && tries < 60; tries++) {

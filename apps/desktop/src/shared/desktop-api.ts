@@ -236,7 +236,7 @@ export type DesktopLocalDraft = Readonly<{ text: string; attachments: readonly D
 export type DesktopMessageSource = Readonly<{ url: string; kind: 'read' | 'cited' }>;
 export type FindAction = 'open' | 'next' | 'previous' | 'selection';
 /** A native context-menu entry. `id` comes back when the user chooses the item. */
-export type ContextMenuItem = Readonly<{ id: string; label: string; enabled?: boolean } | { separator: true }>;
+export type ContextMenuItem = Readonly<{ id: string; label: string; enabled?: boolean; /** A check mark (the current choice). */ checked?: boolean } | { separator: true }>;
 export type BranchResult = Readonly<{ ok: true } | { ok: false; reason: 'busy' | 'unavailable' | 'failed' }>;
 /** `busy`: the source Session stayed busy for 10 minutes. */
 export type SideResult = Readonly<{ ok: true } | { ok: false; reason: 'busy' | 'unavailable' | 'failed' }>;
@@ -437,8 +437,8 @@ export interface HermesDesktopApi {
   /** Re-run this tab's latest turn (native /retry). */
   retryLatest(): Promise<void>;
   stopThread(): Promise<void>;
-  /** Bridged Sessions (docs/external-chat.md): turn the chat's auto-reply on (also ends a pause) or off. The new state arrives in the snapshot. */
-  switchAutoReply(on: boolean): Promise<void>;
+  /** Bridged Sessions (docs/external-chat.md): turn the chat's auto-reply on (also ends a pause) or off, or choose a reply mode by its id. The new state arrives in the snapshot. */
+  switchAutoReply(choice: boolean | string): Promise<void>;
   cancelQueued(receiptId: string): Promise<void>;
   answerInteraction(interactionId: string, choice: string): Promise<void>;
   answerVaultPrompt(promptId: string, answer: DesktopVaultAnswer): Promise<DesktopVaultAnswerResult>;

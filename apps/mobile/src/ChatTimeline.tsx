@@ -131,7 +131,8 @@ interface Props {
   autoReply?: ExternalAutoReply;
   /** Offline: the switch shows and cannot be pressed. */
   autoReplyDisabled?: boolean;
-  onAutoReply?(on: boolean): Promise<void>;
+  /** `true`/`false` = on/off; a string = a reply mode id (docs/external-chat.md). */
+  onAutoReply?(choice: boolean | string): Promise<void>;
 }
 /** The input keeps one tree position; the accessory places it in a ComposerCard. */
 export type ComposerParts = { input: React.ReactNode; send: React.ReactNode; expanded: boolean; onPressField: () => void };

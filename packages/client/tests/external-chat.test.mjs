@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, externalMark, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
+import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
 const bundle = await build({ entryPoints: [new URL('../src/liveProtocol.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { parseCatalogue } = module.exports;
@@ -62,6 +62,40 @@ test('auto-reply switch: on, off, paused and a pause that ended', () => {
   assert.match(autoReplySwitch({ ...auto, paused_until: 1796108203 }, 1796108000).until, /^until \d\d:\d\d$/);
 });
 
+const modes = [{ id: 'off', label: 'Off', command: '/tg-reply off' }, { id: 'decide', label: 'When needed', command: '/tg-reply decide' },
+  { id: 'mentions', label: 'When mentioned', command: '/tg-reply mentions' }, { id: 'all', label: 'Every message', command: '/tg-reply all' }];
+const modal = { ...auto, mode: 'decide', modes };
+
+test('reply modes: kept when valid; a malformed list leaves the plain on/off switch', () => {
+  assert.deepEqual(parseAutoReply(modal), modal);
+  assert.deepEqual(parseAutoReply({ ...modal, modes: [...modes.slice(0, 1), { ...modes[1], extra: 1 }] }), { ...auto, mode: 'decide', modes: modes.slice(0, 2) }, 'extra fields are dropped');
+  for (const bad of [{ ...auto, mode: 'decide' }, { ...auto, modes }, { ...modal, mode: 'never' }, { ...modal, modes: modes.slice(0, 1) },
+    { ...modal, modes: [...modes, ...modes].map((m, i) => ({ ...m, id: `m${i}`, command: `/x m${i}` })) },
+    { ...modal, modes: [modes[0], { ...modes[1], command: modes[0].command }] }, { ...modal, modes: [modes[0], { ...modes[1], id: 'off' }] },
+    { ...modal, modes: [modes[0], { ...modes[1], id: 'Decide' }] }, { ...modal, modes: [modes[0], { ...modes[1], label: ' ' }] },
+    { ...modal, modes: [modes[0], { ...modes[1], label: 'x'.repeat(41) }] }, { ...modal, modes: [modes[0], { ...modes[1], command: 'tg-reply decide' }] },
+    { ...modal, modes: [modes[0], null] }, { ...modal, modes: 'off' }])
+    assert.deepEqual(parseAutoReply(bad), auto);
+  assert.equal(autoReplyCommand(modal, 'all'), '/tg-reply all');
+  assert.equal(autoReplyCommand(modal, true), '/tg-reply on');
+  assert.equal(autoReplyCommand(modal, false), '/tg-reply off');
+  assert.equal(autoReplyCommand(modal, 'never'), undefined);
+  assert.equal(autoReplyCommand(auto, 'decide'), undefined, 'a bridge without modes has no mode commands');
+});
+
+test('reply modes: the switch names the mode and offers the menu', () => {
+  const clock = seconds => `T${seconds}`;
+  const choices = current => modes.map(m => ({ id: m.id, label: m.label, current: m.id === current }));
+  const action = 'choose how the agent replies';
+  assert.deepEqual(autoReplySwitch(modal, 100, clock), { mode: 'on', label: 'Auto-reply: when needed', status: 'Auto-reply is on: when needed.', action, next: 'off', choices: choices('decide') });
+  assert.deepEqual(autoReplySwitch({ ...modal, mode: 'all' }, 100, clock).label, 'Auto-reply: every message');
+  assert.deepEqual(autoReplySwitch({ ...modal, state: 'off', mode: 'off' }, 100, clock), { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action, next: 'on', choices: choices('off') });
+  assert.deepEqual(autoReplySwitch({ ...modal, paused_until: 1900 }, 100, clock), { mode: 'paused', label: 'Auto-reply paused', until: 'until T1900',
+    status: 'Auto-reply (when needed) is paused until T1900, because you sent a message to this chat.', action, next: 'on', endsIn: 1800, choices: choices('decide') });
+  assert.equal(autoReplySwitch({ ...modal, paused_until: 1900 }, 1900, clock).label, 'Auto-reply: when needed', 'the pause ends at its time');
+  assert.deepEqual(externalMark({ ...binding, auto_reply: modal }, 100, clock), { label: 'Telegram chat, auto-reply: when needed', mode: 'on' });
+});
+
 test('list mark: the chat, and the auto-reply state when the bridge reports it', () => {
   const clock = seconds => `T${seconds}`;
   assert.deepEqual(externalMark(binding, 100, clock), { label: 'Telegram chat' });
@@ -101,6 +135,14 @@ test('the switch submits the declared command hidden and waits until it ran; the
   replies = ['✗ 设置失败：daemon is not running']; polls = 5;
   await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'sw_3'), /switch refused/);
   await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'bad id'), /invalid switch/);
+  // A bridge with reply modes: a mode id submits that mode's command; an unknown mode sends nothing.
+  replies = ['✓ 已更新：回复模式：每批消息都处理']; polls = 5;
+  row = { ...thread, external: { ...binding, auto_reply: modal } }; await sdk.getThread('th_tg0001'); requests.length = 0;
+  await sdk.switchAutoReply('th_tg0001', 'all', 'sw_5');
+  assert.deepEqual(requests[0][2], { client_message_id: 'sw_5', text: '/tg-reply all', automated: true, hidden: true });
+  requests.length = 0;
+  await assert.rejects(sdk.switchAutoReply('th_tg0001', 'never', 'sw_6'), /invalid switch/);
+  assert.deepEqual(requests, []);
   // A binding without the state: no switch.
   row = thread && { ...thread, external: binding }; await sdk.getThread('th_tg0001'); requests.length = 0;
   await assert.rejects(sdk.switchAutoReply('th_tg0001', true, 'sw_4'), /invalid switch/);

@@ -273,10 +273,10 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
     [external?.source, external?.account, external?.chat_id, external?.chat_kind, accountClient?.threads.get(threadId)?.title]);
   // The chat's auto-reply: the bridge keeps the state on the session row; the switch asks it to change.
   const autoState = external?.auto_reply;
-  const autoReply = useMemo(() => autoState, [autoState?.state, autoState?.paused_until, autoState?.on_command, autoState?.off_command]);
-  const switchAutoReply = useCallback(async (on: boolean) => {
+  const autoReply = useMemo(() => autoState, [autoState?.state, autoState?.paused_until, autoState?.on_command, autoState?.off_command, autoState?.mode, JSON.stringify(autoState?.modes ?? null)]);
+  const switchAutoReply = useCallback(async (choice: boolean | string) => {
     const { threadId: id } = latest.current;
-    try { if (!accountClient) throw new Error('offline'); await accountClient.switchAutoReply(id, on, 'sw_' + Crypto.randomUUID()); }
+    try { if (!accountClient) throw new Error('offline'); await accountClient.switchAutoReply(id, choice, 'sw_' + Crypto.randomUUID()); }
     catch (failure) { setError('Auto-reply could not be changed. Try again.'); throw failure; }
   }, [accountClient]);
   // This Session's side chats by anchor; the lists keep their identity while the side chats do not change.

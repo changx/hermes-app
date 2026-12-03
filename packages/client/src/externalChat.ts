@@ -12,20 +12,40 @@
  * Automatic handling of the chat by the bridge (plugin `thread_external_auto_reply`): its state and the two
  * commands that switch it. `paused_until` is a Unix time in seconds; a time in the past means "not paused".
  */
-export type ExternalAutoReply = Readonly<{ state: 'on' | 'off'; paused_until?: number; on_command: string; off_command: string }>;
+export type ExternalAutoReply = Readonly<{ state: 'on' | 'off'; paused_until?: number; on_command: string; off_command: string;
+  /** Plugin `thread_external_reply_modes`: the id of the current reply mode, one of `modes`. */ mode?: string;
+  /** The reply modes the bridge offers for this chat; each has its own command. Absent: a plain on/off switch. */ modes?: readonly ExternalReplyMode[] }>;
+
+/** One reply mode of a bridged chat, for example `{ id: 'decide', label: 'When needed', command: '/tg-reply decide' }`. */
+export type ExternalReplyMode = Readonly<{ id: string; label: string; command: string }>;
 
 /** The outside chat of a bridged Thread (plugin `thread_external`). */
 export type ThreadExternal = Readonly<{ source: string; account: string; chat_id: string; chat_kind: 'dm' | 'group'; auto_reply?: ExternalAutoReply }>;
 
 const SWITCH_COMMAND = /^\/[a-z][a-z0-9_-]{0,31}(?: [\x21-\x7e]{1,32}){0,3}$/;
+const MODE_ID = /^[a-z][a-z0-9_-]{0,15}$/;
+/** `mode` and `modes` of `auto_reply`, or `undefined` when they are absent or malformed (the switch is then on/off). */
+function parseModes(mode: unknown, modes: unknown): { mode: string; modes: ExternalReplyMode[] } | undefined {
+  if (typeof mode !== 'string' || !Array.isArray(modes) || modes.length < 2 || modes.length > 6) return undefined;
+  const list: ExternalReplyMode[] = [];
+  for (const item of modes) {
+    if (typeof item !== 'object' || item === null) return undefined;
+    const { id, label, command } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !MODE_ID.test(id) || typeof label !== 'string' || !label.trim() || label.length > 40) return undefined;
+    if (typeof command !== 'string' || !SWITCH_COMMAND.test(command) || list.some(m => m.id === id || m.command === command)) return undefined;
+    list.push({ id, label, command });
+  }
+  return list.some(m => m.id === mode) ? { mode, modes: list } : undefined;
+}
 /** `auto_reply` of a binding. A malformed value gives `undefined`: the Thread stays bridged, without the switch. */
 export function parseAutoReply(value: unknown): ExternalAutoReply | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const { state, paused_until, on_command, off_command } = value as Record<string, unknown>;
+  const { state, paused_until, on_command, off_command, mode, modes } = value as Record<string, unknown>;
   if (state !== 'on' && state !== 'off') return undefined;
   if (typeof on_command !== 'string' || typeof off_command !== 'string' || !SWITCH_COMMAND.test(on_command) || !SWITCH_COMMAND.test(off_command) || on_command === off_command) return undefined;
   const paused = typeof paused_until === 'number' && Number.isFinite(paused_until) && paused_until > 0 ? paused_until : undefined;
-  return { state, on_command, off_command, ...(paused === undefined ? {} : { paused_until: paused }) };
+  const choice = parseModes(mode, modes);
+  return { state, on_command, off_command, ...(paused === undefined ? {} : { paused_until: paused }), ...(choice ?? {}) };
 }
 
 /**
@@ -52,18 +72,44 @@ export type AutoReplySwitch = Readonly<{
   /** What a press does, to follow "Click to " or "Tap to ". */ action: string;
   /** The state a press asks for: on also ends a pause. */ next: 'on' | 'off';
   /** Seconds until a pause ends (the display then changes by itself). */ endsIn?: number;
+  /** The reply modes, when the bridge offers them: a press opens a menu of these instead of switching on or off. */
+  choices?: readonly AutoReplyChoice[];
 }>;
+
+/** One entry of the reply-mode menu. A choice of the current mode also ends a pause. */
+export type AutoReplyChoice = Readonly<{ id: string; label: string; current: boolean }>;
 
 const clockTime = (seconds: number): string => { const d = new Date(seconds * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 /** The switch for `auto` at the time `now` (Unix seconds). `clock` formats the end of a pause in local time. */
 export function autoReplySwitch(auto: ExternalAutoReply, now: number, clock: (seconds: number) => string = clockTime): AutoReplySwitch {
+  const current = auto.modes?.find(m => m.id === auto.mode);
+  if (auto.modes && current) return modeSwitch(auto, auto.modes, current, now, clock);
   if (auto.state === 'off') return { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action: 'turn auto-reply on', next: 'on' };
   if (auto.paused_until !== undefined && auto.paused_until > now) {
     const until = `until ${clock(auto.paused_until)}`;
     return { mode: 'paused', label: 'Auto-reply paused', until, status: `Auto-reply is paused ${until}, because you sent a message to this chat.`, action: 'resume auto-reply now', next: 'on', endsIn: auto.paused_until - now };
   }
   return { mode: 'on', label: 'Auto-reply on', status: 'Auto-reply is on. The agent handles new messages in this chat.', action: 'turn auto-reply off', next: 'off' };
+}
+
+/** The switch of a bridge that offers reply modes: the label names the mode, and a press opens the menu. */
+function modeSwitch(auto: ExternalAutoReply, modes: readonly ExternalReplyMode[], current: ExternalReplyMode, now: number, clock: (seconds: number) => string): AutoReplySwitch {
+  const choices = modes.map(m => ({ id: m.id, label: m.label, current: m.id === current.id }));
+  const action = 'choose how the agent replies';
+  if (auto.state === 'off') return { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action, next: 'on', choices };
+  const name = current.label.charAt(0).toLowerCase() + current.label.slice(1);
+  if (auto.paused_until !== undefined && auto.paused_until > now) {
+    const until = `until ${clock(auto.paused_until)}`;
+    return { mode: 'paused', label: 'Auto-reply paused', until, status: `Auto-reply (${name}) is paused ${until}, because you sent a message to this chat.`, action, next: 'on', endsIn: auto.paused_until - now, choices };
+  }
+  return { mode: 'on', label: `Auto-reply: ${name}`, status: `Auto-reply is on: ${name}.`, action, next: 'off', choices };
+}
+
+/** The command for a press: `true`/`false` = on/off, a string = that reply mode. `undefined` when the bridge did not declare it. */
+export function autoReplyCommand(auto: ExternalAutoReply, choice: boolean | string): string | undefined {
+  if (typeof choice === 'boolean') return choice ? auto.on_command : auto.off_command;
+  return auto.modes?.find(m => m.id === choice)?.command;
 }
 
 const SERVICES: Readonly<Record<string, string>> = { telegram: 'Telegram' };

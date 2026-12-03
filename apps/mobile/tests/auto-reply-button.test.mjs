@@ -9,7 +9,10 @@ const require = createRequire(import.meta.url);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The auto-reply switch of a bridged session (docs/external-chat.md); the native boundary is replaced.
 const mocks = {
-  'react-native': `export const Pressable='Pressable',View='View'; export const StyleSheet={create:x=>x,hairlineWidth:1};`,
+  'react-native': `export const Pressable='Pressable',View='View'; export const StyleSheet={create:x=>x,hairlineWidth:1};
+    export const Platform={get OS(){return globalThis.__os||'ios'}};
+    export const ActionSheetIOS={showActionSheetWithOptions:(options,done)=>globalThis.__menus.push({kind:'sheet',options,done})};
+    export const Alert={alert:(title,message,buttons,options)=>globalThis.__menus.push({kind:'alert',title,buttons,options})};`,
   './FontSize': `export const Text='Text';`,
 };
 const bundle = await build({ entryPoints: [new URL('../src/AutoReplyButton.tsx', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false, external: ['react'], plugins: [{ name: 'native-test-boundary', setup(b) {
@@ -81,7 +84,42 @@ test('a pause that ends while the session is open shows as on without a new row'
 test('the session page passes the switch only for a bridged main session', () => {
   const src = name => readFileSync(new URL('../src/' + name, import.meta.url), 'utf8');
   assert.match(src('App.tsx'), /const autoState = external\?\.auto_reply;/, 'a side chat has no binding, so no switch');
-  assert.match(src('App.tsx'), /switchAutoReply\(id, on, 'sw_' \+ Crypto\.randomUUID\(\)\)/);
+  assert.match(src('App.tsx'), /switchAutoReply\(id, choice, 'sw_' \+ Crypto\.randomUUID\(\)\)/);
   assert.match(src('ChatTimeline.tsx'), /\{!!props\.autoReply && !!props\.onAutoReply && <AutoReplyButton /);
   assert.match(src('ChatTimeline.tsx'), /\{!!props\.composerTarget && <View style=\{styles\.targetRow\}>/, 'the switch is inside the target row');
+});
+
+const modes = [{ id: 'off', label: 'Off', command: '/tg-reply off' }, { id: 'decide', label: 'When needed', command: '/tg-reply decide' },
+  { id: 'mentions', label: 'When mentioned', command: '/tg-reply mentions' }, { id: 'all', label: 'Every message', command: '/tg-reply all' }];
+
+test('reply modes: the button names the mode and a press opens the menu; the choice asks for that mode', async () => {
+  globalThis.__menus = []; globalThis.__os = 'ios';
+  const asked = [];
+  let root; const el = value => React.createElement(AutoReplyButton, { auto: value, onSwitch: async choice => { asked.push(choice); } });
+  await act(async () => { root = create(el(auto('on', { mode: 'decide', modes }))); });
+  try {
+    const view = read(root);
+    assert.deepEqual([view.text, view.label, view.hint, view.role, view.state.checked], ['Auto-reply: when needed', 'Auto-reply: when needed', 'Tap to choose how the agent replies.', 'button', undefined]);
+    await act(async () => view.press());
+    const [sheet] = globalThis.__menus;
+    assert.deepEqual(sheet.options, { title: 'Auto-reply', options: ['Off', '✓ When needed', 'When mentioned', 'Every message', 'Cancel'], cancelButtonIndex: 4 });
+    assert.deepEqual(asked, [], 'nothing is asked before a choice');
+    await act(async () => sheet.done(4));
+    assert.deepEqual(asked, [], 'Cancel asks nothing');
+    assert.equal(read(root).disabled, false);
+    await act(async () => read(root).press()); await act(async () => globalThis.__menus[1].done(3));
+    assert.deepEqual(asked, ['all']);
+    assert.equal(read(root).disabled, true, 'the button waits for the new state');
+    await act(async () => root.update(el(auto('on', { mode: 'all', modes }))));
+    assert.equal(read(root).text, 'Auto-reply: every message');
+    // Android: an alert holds three buttons, so it lists the other modes; while paused the current mode comes first.
+    globalThis.__os = 'android';
+    await act(async () => read(root).press());
+    assert.deepEqual(globalThis.__menus[2].buttons.map(b => b.text), ['Off', 'When needed', 'When mentioned']);
+    await act(async () => globalThis.__menus[2].buttons[0].onPress());
+    assert.deepEqual(asked, ['all', 'off']);
+    await act(async () => root.update(el(auto('on', { mode: 'decide', modes, paused_until: Date.now() / 1000 + 1500 }))));
+    await act(async () => read(root).press());
+    assert.deepEqual(globalThis.__menus[3].buttons.map(b => b.text), ['Resume: When needed', 'Off', 'When mentioned']);
+  } finally { globalThis.__os = 'ios'; await act(async () => root.unmount()); }
 });

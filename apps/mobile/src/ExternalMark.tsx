@@ -13,7 +13,7 @@ export const EXTERNAL_COLOR = '#229ED9';
 export function ExternalMark({ label, size = 13, auto }: { /** Screen reader text, for example "Telegram chat"; none when the text beside it says it. */ label?: string; size?: number;
   /** The chat's auto-reply state, when the bridge reports it. */ auto?: ExternalAutoReply }) {
   const [clock, setClock] = useState(0);
-  const view = useMemo(() => auto ? autoReplySwitch(auto, Date.now() / 1000) : undefined, [auto?.state, auto?.paused_until, clock]);
+  const view = useMemo(() => auto ? autoReplySwitch(auto, Date.now() / 1000) : undefined, [auto?.state, auto?.paused_until, auto?.mode, JSON.stringify(auto?.modes ?? null), clock]);
   // A pause ends by time, without a new row: draw again at that moment.
   useEffect(() => {
     if (view?.endsIn === undefined) return;

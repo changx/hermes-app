@@ -13,12 +13,13 @@ export function contextMenuItems(value: unknown): ContextMenuItem[] {
     if (!raw || typeof raw !== 'object') throw new Error('Invalid desktop request');
     const item = raw as Record<string, unknown>;
     if (item.separator === true) return { separator: true };
-    const { id, label, enabled } = item;
+    const { id, label, enabled, checked } = item;
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) throw new Error('Invalid desktop request');
     if (typeof label !== 'string' || !label.trim() || label.length > MAX_LABEL) throw new Error('Invalid desktop request');
     if (enabled !== undefined && typeof enabled !== 'boolean') throw new Error('Invalid desktop request');
+    if (checked !== undefined && typeof checked !== 'boolean') throw new Error('Invalid desktop request');
     ids.add(id);
-    return { id, label, enabled: enabled !== false };
+    return { id, label, enabled: enabled !== false, ...(checked === undefined ? {} : { checked }) };
   });
 }
 

@@ -107,6 +107,69 @@ test('Chromium: the auto-reply switch shows on, off and paused, and a press asks
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
+// Reply modes (plugin thread_external_reply_modes): the switch names the mode and a press opens the native menu.
+test('Chromium: with reply modes the switch names the mode, and a press opens the menu and asks for the chosen mode', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'external-reply-modes-ui-'));
+  try {
+    const bundle = await build({ stdin: { resolveDir: new URL('../../../', import.meta.url).pathname, loader: 'tsx', contents: `
+      import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
+      import {DesktopShellView} from './apps/desktop/src/renderer/shell';
+      const calls=[];let answer=null;
+      window.hermesDesktop={getRuntimeInfo:()=>({platform:'linux',versions:{}}),getSnapshot:async()=>({}),
+        loadLocalDrafts:async()=>({}),saveLocalDraft:async()=>{},messageSources:async()=>[],copyText:async()=>{},markResultRead:async()=>{},sendMessage:async()=>{},
+        showContextMenu:async items=>{calls.push(['menu',items]);return answer},
+        switchAutoReply:async choice=>{calls.push(['switch',choice])},
+        setContentBounds:async()=>{},newTab:async()=>{},selectThread:async()=>{},browserAction:async()=>{},openBrowser:async()=>{},activateTab:async()=>{},closeTab:async()=>{},
+        setSidePanelBounds:async()=>{},listAutomations:async()=>({supported:false,automations:[],failed:[]})};
+      const now=Date.now()/1000;
+      const t=(id,title,extra={})=>({id,channelId:'p',title,markers:[],running:false,lastMessageAt:now-60,...extra});
+      const modes=[{id:'off',label:'Off',command:'/tg-reply off'},{id:'decide',label:'When needed',command:'/tg-reply decide'},
+        {id:'mentions',label:'When mentioned',command:'/tg-reply mentions'},{id:'all',label:'Every message',command:'/tg-reply all'}];
+      const external={source:'telegram',account:'jacob',chat_id:'-5138185628',chat_kind:'group'};
+      const auto=(state,mode,extra={})=>({...external,auto_reply:{state,on_command:'/tg-reply on',off_command:'/tg-reply off',mode,modes,...extra}});
+      const base={revision:1,phase:'connected',connectionState:'online',connectionLabel:'Online',channels:[{id:'p',name:'TG · jacob'}],selectedChannelId:'p',selectedThreadId:'t',interactions:[],canLoadOlder:false,messages:[],tabActive:true,draftIdentity:'one'};
+      const root=createRoot(document.getElementById('root'));
+      const tick=(ms=0)=>new Promise(r=>setTimeout(r,ms));
+      const show=async(ext)=>{flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,threads:[t('t','TG · core team',{external:ext})]}}/>));await tick(40)};
+      const button=()=>document.querySelector('.composer-auto');
+      const read=()=>{const b=button();return {mode:b.className.replace('composer-auto ','').replace('composer-auto-',''),label:b.querySelector('.composer-auto-label').textContent,
+        popup:b.getAttribute('aria-haspopup'),pressed:b.getAttribute('aria-pressed'),hint:b.getAttribute('aria-label'),disabled:b.disabled}};
+      (async()=>{const out={};try{
+        await show(auto('on','decide'));out.decide=read();
+        answer='reply-mode-3';button().click();await tick(20);out.afterChoice=read();out.callsAll=calls.splice(0);
+        await show(auto('on','all'));out.all=read();
+        answer=null;button().click();await tick(20);out.dismissed=read();out.callsNone=calls.splice(0);
+        await show(auto('off','off'));out.off=read();
+        const until=Math.floor(now)+1500;await show(auto('on','decide',{paused_until:until}));out.paused=read();
+        answer='reply-mode-1';button().click();await tick(20);out.callsResume=calls.splice(0);
+      }catch(error){out.error=String(error&&error.stack||error)}
+      document.getElementById('results').textContent=JSON.stringify(out);})();
+    ` }, bundle: true, minify: true, platform: 'browser', format: 'iife', write: false, define: { 'process.env.NODE_ENV': '"production"' } });
+    const css = await readFile(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
+    await writeFile(join(folder, 'bundle.js'), bundle.outputFiles[0].text);
+    const file = join(folder, 'check.html');
+    await writeFile(file, `<!doctype html><style>${css} html,body,#root{height:100%;margin:0}</style><div id="root"></div><pre id="results"></pre><script src="bundle.js"></script>`);
+    const dom = execFileSync(process.env.HERMES_TEST_CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--window-size=1400,900', '--virtual-time-budget=8000', `--user-data-dir=${join(folder, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 40000, maxBuffer: 4_000_000, stdio: ['ignore', 'pipe', 'pipe'] });
+    const raw = /<pre id="results">(.*?)<\/pre>/s.exec(dom)?.[1];
+    assert.ok(raw, 'no results');
+    const r = JSON.parse(raw.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    assert.equal(r.error, undefined, r.error);
+    const hint = 'Auto-reply is on: when needed. Click to choose how the agent replies.';
+    assert.deepEqual(r.decide, { mode: 'on', label: 'Auto-reply: when needed', popup: 'menu', pressed: null, hint, disabled: false });
+    // The menu lists the bridge's modes with a check mark on the current one; the choice asks for that mode.
+    assert.deepEqual(r.callsAll, [['menu', [{ id: 'reply-mode-0', label: 'Off', checked: false }, { id: 'reply-mode-1', label: 'When needed', checked: true },
+      { id: 'reply-mode-2', label: 'When mentioned', checked: false }, { id: 'reply-mode-3', label: 'Every message', checked: false }]], ['switch', 'all']]);
+    assert.equal(r.afterChoice.disabled, true, 'the button waits for the new state');
+    assert.equal(r.all.label, 'Auto-reply: every message');
+    // A closed menu asks for nothing.
+    assert.equal(r.callsNone.length, 1); assert.equal(r.callsNone[0][0], 'menu'); assert.equal(r.dismissed.disabled, false);
+    assert.deepEqual(r.off, { mode: 'off', label: 'Auto-reply off', popup: 'menu', pressed: null, hint: 'Auto-reply is off. Nobody answers this chat for you. Click to choose how the agent replies.', disabled: false });
+    assert.equal(r.paused.mode, 'paused'); assert.equal(r.paused.label, 'Auto-reply paused');
+    // Paused: choosing the current mode asks for it again (which ends the pause).
+    assert.deepEqual(r.callsResume.at(-1), ['switch', 'decide']);
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
 // Session lists: the plane of a bridged Session carries a badge with the chat's auto-reply state.
 test('Chromium: the sidebar mark shows the auto-reply state of each bridged Session', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'external-auto-reply-list-'));
