@@ -275,3 +275,19 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
   - 插件：`current` 指回 `releases/0.2.73` 并重启 Gateway；然后在两个 tg-userbot 库中设 `bridge_threads.bound=0` 并重启两个 daemon。原因：v0.2.73 原样返回已存的 `auto_reply`，带模式的绑定会留下，而 v0.2.73 拒绝 v0.1.154 客户端发出的模式命令；daemon 重新发送不带模式的绑定。
   - tg-userbot：`git checkout -B master e25f540`，用上面的备份恢复两个库，重启两个 daemon 和 Gateway（tg_bridge 插件链接到仓库源码）。
 - **没有做：** Gateway 重启（Jamie 执行）；重启后的 level 3 绑定和真实账号上的模式切换；Jamie 的 Mac 和 iPhone 上的实际外观。
+
+### 2026-12-03 按需下载的文件（Jamie「合并发布」）
+
+- **插件：** hermes-app-plugin `v0.2.75`（`8c225ba`，功能 `197a7db`）。`current` 指向 `releases/0.2.75`，涉及 emma、hermes-app-dev、jamie、nan、space、wangyu。新 capability `external_message_files`，Gateway 重启后生效。
+- **tg-userbot：** `master` `53bfd02`（tg_bridge 插件 0.5.0，`/tg-file`），两个 daemon 在 20:34 PST 重启。daemon 每次注入前读 capability，Gateway 重启后不用再重启 daemon。
+- **提交：** `3d31ced`（客户端与文档）、`9b7b6d3`（依赖修复）、`78bdff9`（版本）。`main` 和 tag `v0.1.156` 在 `78bdff9`。tag `v0.1.155`（`4b038c4`）没有发布：Mac mini 上的 `npm audit` 报告 dompurify ≤3.4.18 的 GHSA-qm7q-q8h9-jg8q 和 GHSA-hrxw-jjj6-2g2j，发布脚本停止。修复：override 3.4.17 → 3.5.1（mermaid 要求 `^3.3.3`），`npm audit` 0。
+- **测试：** client 189/189；桌面 typecheck、build 通过；本机 Chromium 349 项 8 失败，与修改前的 `main` 相同；手机 `npm run check`、`npm test` 313 项 0 失败；tg-userbot 真实 Gateway E2E（插件 0.2.75）2/2，包括配对设备隐藏提交 `/tg-file 20`、文件补到原消息、再次点击 403。
+- **桌面：** v0.1.156 在 Mac mini 构建：349 项，277 通过，0 失败，72 跳过。签名 `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `9cab3f20-4571-4bef-bcd2-82087a0c1df7` `"status":"Accepted"`；`The staple and validate action worked!`；`source=Notarized Developer ID`。更新源对 0.1.154 返回 0.1.156（sha256 `dd7671c9…`）；Release 保留 v0.1.156 和 v0.1.154，删除了 v0.1.153。
+- **Expo：** 运行目录在 `4b038c4` 时重启 `hermes-app-expo.service`（PID 3489304 → 34996）；之后只有桌面依赖和文档改动。
+- **iOS：** 签名更新 `4e257671-b9b0-415c-a4ee-496650501195`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`，提交 `4b038c4`。公开 bundle（200，13,962,620 字节）包含 `Too large for the App`、`Downloading`、`fetchExternalFile`。没有新的 TestFlight build。
+- **回滚：**
+  - 桌面：发布更高版本（客户端不降级）。
+  - iOS：`publish.mjs rollback --platform ios --runtime b32a4b59… --to eae3ac2f-bedb-45fe-b561-47c1dc1177e3`。
+  - 插件：`current` 指回 `releases/0.2.74` 并重启 Gateway。已下载的文件留在 `attachments`；卡片不再显示，tg-userbot 改为每个下载的文件新加一行。
+  - tg-userbot：`git checkout -B master 6937011`，重启两个 daemon 和 Gateway。
+- **没有做：** Gateway 重启（Jamie 执行）；重启后真实账号上的卡片和下载；Jamie 的 Mac 和 iPhone 上的实际外观。
