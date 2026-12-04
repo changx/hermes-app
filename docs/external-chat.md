@@ -141,6 +141,9 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
   - 切换：`POST /v1/threads/{id}/messages`，`{client_message_id, text: <声明的命令>, automated: true, hidden: true}`。插件只允许配对设备隐藏这两条声明的命令。客户端等 receipt 完成；回复以 `✗` 开头算失败。
   - 新状态由桥接写回绑定，经同步事件到达 Thread 行。客户端不自己改状态。
   - `auto_reply` 格式不对时只丢弃它，Session 仍是桥接的，只是没有按钮。
+- 消息可带 `files: [{key, name, size, mime?, command?, state, error?, attachment_id?}]`（插件 `external_message_files`）。`state` 是 `remote`、`fetching`、`failed` 或 `attached`；格式不对的项单独丢弃，不影响消息正文和其他文件。`attached` 的 `attachment_id` 指向同一消息的 `attachments`。
+  - 只有桥接主 Session 用文件卡片替代相应附件；side chat、普通 Session 和没有 `files` 的消息仍走原附件呈现。客户端不解析正文中的文件标记，也不按 capability 隐藏已经给出的文件。
+  - Download/Retry 只发当前消息中 `remote`/`failed` 文件声明的命令，使用隐藏的自动输入并等待 receipt，不进普通发送队列、不插入聊天行。`✗` 回复的原因显示在对应卡片；网络和协议异常只显示通用下载失败文案。服务器状态不由客户端改写。
 
 ### 与 tg-userbot 的文字约定
 
@@ -160,9 +163,14 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
   - `parseThreadExternal`、`externalTarget`：绑定和输入框文字。
   - `externalLines`、`replyTargets`、`replyDraft`：聊天消息行和回复前缀。
   - `parseAutoReply`、`autoReplySwitch`、`externalMark`：自动回复状态、按钮的文字（开、关、暂停，暂停何时结束）和列表标记的文字。`HermesClient.switchAutoReply`（`index.ts`）发出切换。
+  - `ExternalFile`、`parseExternalFiles`：可选文件元数据的类型与容错解析；`externalFileCard`、`externalFileSize`、`externalFileVersion`：卡片文字、大小和本机等待状态的依据；`attachmentsWithoutFiles`：隐藏已在文件位置显示的附件。`HermesClient.fetchExternalFile`（`index.ts`）校验当前 Thread 和声明的命令，复用自动回复开关的隐藏请求及 receipt 等待；`externalFileFailure` 只把桥接明确回复的失败原因交给 UI。
+  - `Message.files`（`index.ts`）经历史读取保留；`liveClient.ts` 对不变的 `files` 复用原对象，对只改变文件状态的历史行发布新对象；`mergeSentRows` 不吞掉仍有文件的回显行。
   - `mergeSentRows`：合并规则。一条成功回复属于它上方最早的、还没有回复的输入，中间只能有输入和命令回复。还没有被服务器接受的输入不参与。返回 `alias`（没显示的行 → 代替它的行）和 `merged`。
 - 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记，用 `external-mark.tsx` 的 `ExternalThreadMark`）。`DesktopThread.external` 由 `connection-service.ts` 给出。自动回复按钮在 `shell.tsx` 的 `.composer-auto`，经 `desktop:switch-auto-reply` 到 `ConnectionService.switchAutoReply`。
 - 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）、`AutoReplyButton.tsx`（自动回复按钮）。
+
+- 按需文件（桌面）：`renderer/external-message-files.tsx` 在 `shell.tsx` 原有的附件位置显示卡片，`attached` 直接复用 `AttachmentView` 的预览、打开和保存。`DesktopMessage.files` 经 `connection-service.ts` 投影；`desktop-api.ts`、`preload/index.ts`、`main/index.ts`、`connections.ts` 把 `desktop:fetch-external-file` 送到对应连接和 Thread 的 `DesktopConnectionService.fetchExternalFile`。失败只回到发起操作的卡片，不用全局错误横幅。
+- 按需文件（手机）：`ExternalMessageFiles.tsx` 显示卡片与单文件的本机等待/失败状态，`attachmentHelpers.ts` 给出文件类型文字。`App.tsx` 只在桥接主 Session 的附件位置挂载它，使用该页的 client 发隐藏命令；`attached` 复用 `Attachments.tsx` 的 `MessageAttachments` 及原有 gallery。`timeline.ts` 保留 `files`，`ChatTimeline.tsx` 的行 memo 比较包含 `files`，所以只改变文件状态也会重绘。
 
 ## 测试（本机，2026-11-30）
 
@@ -191,6 +199,14 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 - 桌面：`external-auto-reply-ui.test.mjs` 新增 1 项（Chromium，生产组件）：按钮文字、`aria-haspopup`、菜单项和勾、选择后的请求、关掉菜单不请求、暂停时选当前模式；`session-menu.test.mjs` 增加菜单项 `checked` 的校验。
 - 手机：`auto-reply-button.test.mjs` 新增 1 项：iOS 操作表、Cancel、选择后的请求、Android 对话框的三项和暂停时的 Resume。
 
+
+### 按需下载的文件（本机，2026-12-03；候选未发布）
+
+- 共享 client：`packages/client/tests/external-chat.test.mjs` 新增 5 项（坏项不影响消息、大小/状态/附件去重的纯函数、隐藏请求及 receipt 的失败和取消、错误 Thread/普通 Session/side chat/不可下载状态不发请求、合并回显仍保留文件原行）；`changed-refs.test.mjs` 新增 1 项（只改变 `files` 时原行更新、不变文件保留对象、附上附件后同次镜像发布、重连和冷页读取）。
+- 桌面：`apps/desktop/tests/external-files-ui.test.mjs`，2 项（生产 service + SDK；Chromium 中的生产 `DesktopShellView`）。覆盖每种状态、类型/名称/大小、原附件位置、一次点击只发一次隐藏请求、receipt 成功仍等待服务器、失败恢复 Retry、多个文件互不影响、断线禁用、附件只显示一次并能调用原预览入口、普通/side/旧消息不变。连同 `external-auto-reply-ui.test.mjs`、`external-chat-ui.test.mjs` 定向运行 6/6 通过。
+- 手机：`apps/mobile/tests/external-files.test.mjs`，5 项（生产组件，替换原生边界）；`router-lifecycle.test.mjs` 新增 1 项（生产 `App.tsx` 用对应页的 client、失败文案、断线禁用、桥接主 Session 门控、原附件 viewer、不进入普通 outbox）。覆盖状态、立即等待、同步双击只发一次、无变化重读不恢复按钮、receipt 失败、迟到失败不覆盖 attached、多个文件独立和附件去重。
+- 全量：`npm run client:check` 189/189；`npm --prefix apps/mobile run check` 通过，手机 `npm test` 313 项中 312 通过、1 跳过、0 失败。桌面 `npm run desktop:typecheck`、`npm run desktop:build` 通过；`HERMES_TEST_CHROME=/usr/bin/google-chrome node --test --test-concurrency=2 apps/desktop/tests/*.test.mjs` 349 项中 329 通过、12 跳过、8 失败。同一环境在未改动的 `8704945` 归档副本上逐项重跑，8 项同样失败（既有 Chromium 结果截断/ENOBUFS、页面焦点和布局项），没有新增失败。`git diff --check` 通过；仓库没有单独的 lint 命令。
+- 没有做：与并行开发的插件及真实 tg-userbot/Gateway 联调，Jamie 的 Mac 和 iPhone 上的呈现、原生打开/保存验收。没有发布、安装包构建、OTA、推送、服务变更或 Mac mini 操作。
 
 ## 发布记录
 

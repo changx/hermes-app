@@ -105,6 +105,44 @@ test('battery: without the changed_refs capability named changes still read the 
   } finally { f.sdk.close(); }
 });
 
+test('files: live re-reads update the original row for state-only changes and preserve unchanged file identities', async () => {
+  const f = fixture();
+  const remote = { key: '41', name: 'report.pdf', size: 100, command: '/tg-file 41', state: 'remote' };
+  f.rows.A[1] = { ...f.rows.A[1], files: [remote] };
+  try {
+    const page = await open(f);
+    const [first, original] = page.messages.get('A');
+    const changed = async file => {
+      f.rows.A[1] = { ...f.rows.A[1], files: [file] }; f.changed([2]);
+      await until(() => page.messages.get('A')[1].files?.[0].state === file.state);
+      assert.equal(page.messages.get('A').length, 3);
+      assert.equal(f.sdk.messages.get('A'), page.messages.get('A'), 'the account mirror publishes the changed page');
+      assert.equal(page.messages.get('A')[0], first);
+    };
+    await changed({ ...remote, state: 'fetching' });
+    const fetching = page.messages.get('A')[1];
+    assert.notEqual(fetching, original); assert.equal(fetching.attachments, original.attachments);
+    // An unrelated edit must not recreate the unchanged file list, or reset a card's local state.
+    f.rows.A[1] = { ...f.rows.A[1], text: 'edited caption' }; f.changed([2]);
+    await until(() => page.messages.get('A')[1].text === 'edited caption');
+    assert.equal(page.messages.get('A')[1].files, fetching.files);
+    await changed({ ...remote, state: 'failed', error: 'File expired' });
+    const attachment = { id: 'att_report', thread_id: 'A', name: 'report.pdf', mime: 'application/pdf', size: 100, receipt_id: null, state: 'available' };
+    f.rows.A[1] = { ...f.rows.A[1], attachments: [attachment] };
+    await changed({ ...remote, state: 'attached', attachment_id: attachment.id });
+    assert.deepEqual(page.messages.get('A')[1].attachments, [attachment]);
+    assert.deepEqual(f.sdk.attachments.get(attachment.id), attachment);
+    // Complete refresh, background/reconnect and a cold page use exactly the same wire projection.
+    f.changed(); await until(() => f.reads.at(-1) === 'full');
+    f.sdk.suspendConnection(); await f.sdk.connect();
+    await until(() => f.reads.filter(r => r === 'full').length === 3);
+    assert.equal(page.messages.get('A')[1].files[0].state, 'attached');
+    f.sdk.releasePage('A', page); const cold = f.sdk.acquirePage('A'); await cold.openConversation('A');
+    assert.equal(cold.messages.get('A')[1].files[0].attachment_id, attachment.id);
+    assert.equal(cold.messages.get('A').length, 3);
+  } finally { f.sdk.close(); }
+});
+
 test('battery: invalid refs in a frame are a protocol error', async () => {
   const { parseLiveFrame } = await import('data:text/javascript,' + encodeURIComponent((await build({ entryPoints: [new URL('../src/liveProtocol.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'esm', write: false })).outputFiles[0].text));
   const base = { type: 'conversation_changed', thread_id: 'A', request_id: '1' };

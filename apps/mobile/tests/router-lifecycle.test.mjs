@@ -177,6 +177,7 @@ async function harness({ multiple = false, list = false, strict = false, product
     '../../../packages/client/src/sendErrors': sendErrors,
     './pageUpdates': pageUpdatesModule,
     './receiptHydration': { VisibleReceiptHydrator: class { cancel() {} update() {} } },
+    './ExternalMessageFiles': { ExternalMessageFiles: 'ExternalMessageFiles' },
     './Attachments': { AttachmentComposer: 'AttachmentComposer', MessageAttachments: 'MessageAttachments', releaseComposerDraft() {} },
     './attachmentFiles': { AttachmentFiles: class { dispose() {} } },
     './TypingIndicator': { isAgentTyping: () => agentTyping.value, TypingIndicator: 'TypingIndicator' },
@@ -742,6 +743,37 @@ test('battery: the running indicator stops on a covered page and returns when it
     await h.render('t_one');
     assert.equal(h.timelines.get('t_one').typingIndicator.props.active, true);
   } finally { agentTyping.value = false; await h.close(); }
+});
+
+test('files: App uses the exact page client, gates cards to bridged main Sessions and keeps ordinary attachments unchanged', async () => {
+  const h = await harness({ multiple: true });
+  try {
+    const account = h.api.client, page = account.page('t_one');
+    const external = { source: 'telegram', account: 'jacob', chat_id: '1', chat_kind: 'dm' };
+    const file = { key: '41', name: 'report.pdf', size: 100, command: '/tg-file 41', state: 'remote' };
+    const attachment = { id: 'att_photo', name: 'photo.jpg', state: 'available' };
+    const message = { id: 'm', ref_seq: 1, role: 'assistant', text: 'file', files: [file], attachments: [attachment] };
+    page.messages.set('t_one', [message]); await h.revision();
+    const shown = () => { const t = h.timelines.get('t_one'); return t.renderAttachments(t.rows[0]); };
+    assert.equal(shown().type, 'MessageAttachments', 'a normal session keeps its old attachment path, even if files are copied');
+    account.threads.set('t_one', { ...account.threads.get('t_one'), external }); await h.revision();
+    const card = shown(); assert.equal(card.type, 'ExternalMessageFiles'); assert.equal(card.props.items, message.files); assert.equal(card.props.disabled, false);
+    const sent = [];
+    page.fetchExternalFile = async (...args) => { sent.push(args); };
+    await card.props.onFetch('/tg-file 41');
+    assert.deepEqual(sent, [['t_one', '/tg-file 41', 'file_synthetic-send-id']]);
+    assert.equal(card.props.renderAttachment(attachment).type, 'MessageAttachments', 'attached items reuse the real attachment viewer');
+    page.fetchExternalFile = async () => { throw new externalChat.ExternalFileFetchError('File expired'); };
+    assert.equal(await card.props.onFetch('/tg-file 41'), 'File expired');
+    page.fetchExternalFile = async () => { throw new Error('private HTTP diagnostic'); };
+    assert.equal(await card.props.onFetch('/tg-file 41'), 'The file could not be downloaded. Try again.');
+    account.connectionState = 'retrying'; await h.network('retrying'); assert.equal(shown().props.disabled, true);
+    account.threads.set('t_one', { ...account.threads.get('t_one'), side_of: { thread_id: 't_two', anchor_ref_seq: 1 } }); await h.revision();
+    assert.equal(shown().type, 'MessageAttachments', 'a side chat never enables download commands');
+    page.messages.set('t_one', [{ ...message, files: undefined }]); await h.revision();
+    assert.equal(shown().type, 'MessageAttachments', 'old messages keep their attachments');
+    assert.equal(h.boxes.reduce((sum, box) => sum + (box.enqueues ?? 0), 0), 0, 'downloads never use the ordinary message outbox');
+  } finally { await h.close(); }
 });
 
 test('bridged session: the composer names the chat, a sent input is one row, Reply fills the prefix, the hidden result counts at its sent row', async () => {

@@ -1,3 +1,4 @@
+import { ExternalMessageFiles } from './external-message-files';
 import { AttachmentSequence, AttachmentView } from "./attachment-view";
 import { AttachmentThumbnail } from './attachment-thumbnail';
 import { SettingsButton } from './settings';
@@ -88,9 +89,9 @@ const RenameDialog = ({ thread, close }: { thread: DesktopSnapshot['threads'][nu
   </form></div>;
 };
 
-const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, reply = false, sides }: { message: SentRow<DesktopMessage>; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
+const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, reply = false, sides, filesDisabled }: { message: SentRow<DesktopMessage>; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
   /** Side chat button; Send to main (in a side chat panel); this message's side chats (the anchor mark). */ side?: boolean; toMain?: boolean; sides?: readonly DesktopThread[];
-  /** Bridged Session (docs/external-chat.md): chat messages have a Reply button. */ reply?: boolean }) => {
+  /** Bridged Session (docs/external-chat.md): chat messages have Reply and file cards. */ reply?: boolean; filesDisabled?: boolean }) => {
   const revealed = useRef(false);
   if (!hidden) revealed.current = true;
   // A never-opened process does not parse Markdown or initialize attachments.
@@ -112,7 +113,7 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
         {presentation.command && tool.detail ? <ClickCopy as="pre" className="tool-command" text={tool.detail}>{tool.detail}</ClickCopy> : null}
       </section>;
     })}</div>
-    {message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
+    {reply ? <ExternalMessageFiles files={message.files} attachments={message.attachments} disabled={filesDisabled} /> : message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
     {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} reply={reply} />}
     {sides?.length ? <SideMark sides={sides} /> : null}
     {message.feedback && <div className="receipt">{message.feedback}</div>}
@@ -266,7 +267,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
           {group?.key === message.id && <div className="work-heading"><button type="button" className="work-toggle" aria-expanded={expanded} onClick={() => setWorkChoices(old => ({ ...old, [choiceKey(group)]: { completion: group.completion, expanded: !expanded } }))}>{group.label}<span className="work-chevron" aria-hidden="true">{expanded ? '\ue001' : '\ue002'}</span></button></div>}
           <MessageRow message={message} continuation={continuation} hidden={!expanded} focused={focusedRef !== undefined && message.refSeq === focusedRef} toolbar canRetry={message.id === retryId} running={busyTurn}
             branch={snapshot.supportsThreadBranch === true && !inSide} sources={snapshot.supportsMessageSources === true}
-            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} reply={bridged} sides={message.refSeq !== undefined ? sideMarks.get(message.refSeq) : undefined} />
+            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} reply={bridged} filesDisabled={snapshot.connectionState !== 'online'} sides={message.refSeq !== undefined ? sideMarks.get(message.refSeq) : undefined} />
         </div>;
       }) : !snapshot.errorMessage ? <div className="conversation-empty"><div className="empty-mark" aria-hidden="true">H</div><h3>No messages yet</h3><p>This conversation is ready when you are.</p></div> : null}
       {awaitingWork && <div className="work-heading awaiting-agent-work" role="status"><span className="work-toggle">Working<span className="work-chevron" aria-hidden="true">{'\ue001'}</span></span></div>}

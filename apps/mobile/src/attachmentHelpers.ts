@@ -36,6 +36,13 @@ export function browserDownloadUrl(attachment: { size?: number; public_url?: str
 /** The largest attachment this client can hold in the app: native file transfer avoids JS memory. */
 export function appDownloadLimit(nativeFiles: boolean): number { return nativeFiles ? MAX_FILE_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES; }
 
+export function externalFileTypeLabel(file: { name: string; mime?: string }): string {
+  if (file.mime?.startsWith('video/')) return 'VIDEO';
+  if (file.mime?.startsWith('audio/')) return 'AUDIO';
+  const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1];
+  return extension?.toUpperCase() || 'FILE';
+}
+
 export function isImage(mime?: string | null, name?: string): boolean {
   // The adapter determines MIME by filename, not picker-supplied metadata.
   return /\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i.test(name || '') && (!mime || mime.startsWith('image/'));

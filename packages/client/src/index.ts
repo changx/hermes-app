@@ -17,7 +17,8 @@ export type { SessionTextHit, SessionTextPage, SessionTextRefinement } from './s
 export { threadModelOptions, threadModelLabel, threadModelKey, threadModelRequest, threadModelSwitchCommand, type ThreadModelOption } from './threadModel';
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
-import { autoReplyCommand, parseThreadExternal, type ThreadExternal } from './externalChat';
+import { autoReplyCommand, parseThreadExternal, parseExternalFiles, ExternalFileFetchError, type ExternalFile, type ThreadExternal } from './externalChat';
+export { parseExternalFiles, externalFileCard, externalFileSize, attachmentsWithoutFiles, externalFileVersion, externalFileFailure, ExternalFileFetchError, type ExternalFile } from './externalChat';
 export { parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type ExternalReplyMode, type AutoReplyChoice, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
@@ -73,7 +74,7 @@ export { PROFILE_FILE_KINDS, PROFILE_FILE_MAX_CHARS, memoryEntries, memoryUsed, 
 export interface Interaction { id: string; kind: 'approval' | 'clarify'; thread_id: string; receipt_id: string; generation: string; prompt: string; choices: string[]; state: 'pending' | 'settled' | 'expired' }
 /** Display-only summaries from the authenticated server, never raw tool arguments/results. */
 export interface ToolCall { id: string; name: string; label: string; detail?: string; caption?: string; icon?: string }
-export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; receipt_id?: string; client_message_id?: string; model?: string }
+export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; files?: ExternalFile[]; receipt_id?: string; client_message_id?: string; model?: string }
 /** A page the agent opened while answering ('read') or a link its reply cites ('cited'). */
 export interface MessageSource { url: string; kind: 'read' | 'cited' }
 
@@ -201,7 +202,7 @@ const validToolCalls = (value: unknown): ToolCall[] => {
 // The model that produced a final reply. A malformed value is dropped, never shown.
 const replyModel = (value: unknown): string | undefined => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,255}$/.test(value) ? value : undefined;
 const validMessage = (v: unknown): Message => {
-  const x = obj(v), role = str(x.role);
+  const x = obj(v), role = str(x.role), files = parseExternalFiles(x.files);
   if (role === 'system' && x.display_kind !== 'system_notice') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'system_notice' && role !== 'system') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'final' && (role !== 'assistant' || typeof x.text !== 'string' || !x.text.trim() ||
@@ -216,6 +217,7 @@ const validMessage = (v: unknown): Message => {
     ...(role === 'assistant' && x.tool_calls !== undefined ? {tool_calls:validToolCalls(x.tool_calls)} : {}),
     ...(x.receipt_id == null ? {} : {receipt_id:str(x.receipt_id)}),
     ...(x.client_message_id == null ? {} : {client_message_id:str(x.client_message_id)}),
+    ...(files ? { files } : {}),
     attachments:x.attachments===undefined?[]:arr(x.attachments).map(validAttachment) };
 };
 
@@ -684,17 +686,36 @@ export class HermesClient {
     const auto = this.threads.get(threadId)?.external?.auto_reply;
     const text = auto ? autoReplyCommand(auto, choice) : undefined;
     if (!text || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid switch');
+    await this.hiddenExternalCommand(threadId, text, requestId, 'switch', signal);
+  }
+  /** Fetch a file at its original message. Only a bridged main Session's declared remote/failed command is accepted.
+   * No outbox/message row is created; the bridge publishes the authoritative file state separately. */
+  async fetchExternalFile(threadId: string, command: string, requestId: string, signal?: AbortSignal): Promise<void> {
+    const thread = this.threads.get(threadId);
+    const declared = this.messages.get(threadId)?.some(row => row.files?.some(file =>
+      (file.state === 'remote' || file.state === 'failed') && file.command === command));
+    if (!thread?.external || thread.side_of || !declared || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid file download');
+    await this.hiddenExternalCommand(threadId, command, requestId, 'file', signal);
+  }
+  private async hiddenExternalCommand(threadId: string, text: string, requestId: string, kind: 'switch' | 'file', signal?: AbortSignal): Promise<void> {
     const sent = await this.call('POST','/v1/threads/'+idPath(threadId)+'/messages',{client_message_id:requestId,text,automated:true,hidden:true},signal);
     // Not a message of the conversation: the receipt is read here and never stored with the Session's receipts.
     let receipt = obj(sent.receipt); const id = str(receipt.id);
     for (let tries = 0; (receipt.state === 'queued' || receipt.state === 'running' || receipt.state === 'received') && tries < 60; tries++) {
-      await new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, 250); signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason ?? new Error('aborted')); }, { once: true }); });
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error('aborted')); };
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 250);
+        signal?.addEventListener('abort', abort, { once: true });
+        if (signal?.aborted) { signal.removeEventListener('abort', abort); abort(); }
+      });
       receipt = obj((await this.call('GET','/v1/receipts/'+idPath(id),undefined,signal)).receipt);
     }
-    if (receipt.state !== 'completed') throw new ProtocolError('switch did not complete');
-    const reply = Array.isArray(receipt.replies) ? receipt.replies.find((value): value is string => typeof value === 'string') : undefined;
-    // The bridge's command answers with a line that starts with ✗ when it could not change the state.
-    if (reply?.trimStart().startsWith('✗')) throw new ProtocolError('switch refused');
+    const refused = Array.isArray(receipt.replies) ? receipt.replies.find((value): value is string => typeof value === 'string' && value.trimStart().startsWith('✗')) : undefined;
+    if (refused) {
+      if (kind === 'file') throw new ExternalFileFetchError(refused.trimStart().slice(1).trim().slice(0, 200) || 'The file could not be downloaded. Try again.');
+      throw new ProtocolError('switch refused');
+    }
+    if (receipt.state !== 'completed') throw new ProtocolError(kind + ' did not complete');
   }
   async stop(threadId:string):Promise<boolean> {const x=await this.call('POST','/v1/threads/'+idPath(threadId)+'/stop',{});return x.stopped===true}
   async cancelQueued(threadId:string,receiptId:string):Promise<Receipt> {const x=await this.call('POST','/v1/threads/'+idPath(threadId)+'/receipts/'+idPath(receiptId)+'/cancel',{});const r=validReceipt(x.receipt);this.storeReceipt(r);return r}

@@ -480,6 +480,7 @@ export class DesktopConnections {
   async retryLatest(id?: string): Promise<void> { if (!id) throw new Error('Choose a conversation'); const r = this.route(id); await r.account.service.retryLatest(r.raw); }
   async stopThread(id?: string): Promise<void> { if (!id) return; const r = this.route(id); await r.account.service.stopThread(r.raw); }
   async switchAutoReply(choice: boolean | string, id?: string): Promise<void> { if (!id) return; const r = this.route(id); await r.account.service.switchAutoReply(choice, r.raw); }
+  async fetchExternalFile(command: string, id?: string): Promise<string | undefined> { if (!id) return 'This conversation is unavailable.'; const r = this.route(id); return r.account.service.fetchExternalFile(command, r.raw); }
   async cancelQueued(receipt: string, id?: string): Promise<void> { if (!id) return; const r = this.route(id); await r.account.service.cancelQueued(receipt, r.raw); }
   async answerVaultPrompt(prompt: string, answer: DesktopVaultAnswer, id?: string): Promise<DesktopVaultAnswerResult> { if (!id) return 'failed'; const r = this.route(id); return r.account.service.answerVaultPrompt(prompt, answer, r.raw); }
   async answerInteraction(interaction: string, choice: string, id?: string): Promise<void> { if (!id) return; const r = this.route(id); await r.account.service.answerInteraction(interaction, choice, r.raw); }

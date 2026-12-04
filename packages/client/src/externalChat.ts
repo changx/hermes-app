@@ -24,6 +24,69 @@ export type ThreadExternal = Readonly<{ source: string; account: string; chat_id
 
 const SWITCH_COMMAND = /^\/[a-z][a-z0-9_-]{0,31}(?: [\x21-\x7e]{1,32}){0,3}$/;
 const MODE_ID = /^[a-z][a-z0-9_-]{0,15}$/;
+
+/** A file left at its original message by an outside chat (plugin `external_message_files`). */
+export type ExternalFile = Readonly<{ key: string; name: string; size: number; mime?: string; command?: string;
+  state: 'remote' | 'fetching' | 'failed' | 'attached'; error?: string; attachment_id?: string }>;
+
+/** Optional display metadata must never invalidate a history row. Drop malformed items, keeping the others in order. */
+export function parseExternalFiles(value: unknown): ExternalFile[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const files: ExternalFile[] = [], keys = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const { key, name, size, mime, command, state, error, attachment_id } = item as Record<string, unknown>;
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(key) || keys.has(key)) continue;
+    if (typeof name !== 'string' || !name.length || [...name].length > 180 || /[/\\\u0000\r\n]/u.test(name) || name === '.' || name === '..') continue;
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) continue;
+    if (state !== 'remote' && state !== 'fetching' && state !== 'failed' && state !== 'attached') continue;
+    if (mime !== undefined && (typeof mime !== 'string' || mime.length > 127 || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+\/[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(mime))) continue;
+    if (command !== undefined && (typeof command !== 'string' || !SWITCH_COMMAND.test(command))) continue;
+    if (error !== undefined && (typeof error !== 'string' || !error.length || [...error].length > 200)) continue;
+    if (state === 'failed' && error === undefined) continue;
+    if (attachment_id !== undefined && (typeof attachment_id !== 'string' || !/^att_[A-Za-z0-9_-]{1,128}$/.test(attachment_id))) continue;
+    if (state === 'attached' && attachment_id === undefined) continue;
+    files.push({ key, name, size, state, ...(mime === undefined ? {} : { mime: mime as string }),
+      ...(command === undefined ? {} : { command: command as string }), ...(error === undefined ? {} : { error: error as string }),
+      ...(attachment_id === undefined ? {} : { attachment_id: attachment_id as string }) });
+    keys.add(key);
+    if (files.length === 10) break;
+  }
+  return files.length ? files : undefined;
+}
+
+/** A command failure is user-facing bridge text, unlike a transport/protocol exception. */
+export class ExternalFileFetchError extends Error {
+  constructor(reason: string) { super(reason); this.name = 'ExternalFileFetchError'; }
+}
+export const externalFileFailure = (error: unknown): string => error instanceof ExternalFileFetchError ? error.message : 'The file could not be downloaded. Try again.';
+
+/** Both apps use this card projection; `pending`/`failure` are temporary UI feedback, never changes to the message. */
+export function externalFileCard(file: ExternalFile, pending = false, failure?: string): Readonly<{
+  state: ExternalFile['state'] | 'too_large'; status?: string; action?: 'Download' | 'Retry';
+}> {
+  if (file.state === 'attached') return { state: 'attached', status: 'Attached' };
+  if (file.state === 'fetching' || pending) return { state: 'fetching', status: 'Downloading…' };
+  if (failure || file.state === 'failed') return { state: 'failed', status: failure || file.error || 'The file could not be downloaded.', ...(file.command ? { action: 'Retry' as const } : {}) };
+  return file.command ? { state: 'remote', action: 'Download' } : { state: 'too_large', status: 'Too large for the App' };
+}
+
+/** A zero byte count means that the bridge does not know the size, not that the file is empty. */
+export function externalFileSize(bytes: number): string {
+  if (!bytes) return 'Size unknown';
+  if (bytes < 1024) return `${bytes} B`;
+  const unit = bytes < 1024 ** 2 ? 1 : bytes < 1024 ** 3 ? 2 : 3;
+  return `${Number((bytes / 1024 ** unit).toFixed(1))} ${['B', 'KB', 'MB', 'GB'][unit]}`;
+}
+
+/** The ordinary attachment list excludes files already displayed at their original position. Call only in a bridged main Session. */
+export function attachmentsWithoutFiles<T extends { id: string }>(attachments: readonly T[], files?: readonly ExternalFile[]): readonly T[] {
+  const ids = new Set(files?.flatMap(file => file.attachment_id ? [file.attachment_id] : []) ?? []);
+  return ids.size ? attachments.filter(attachment => !ids.has(attachment.id)) : attachments;
+}
+
+/** Stable through harmless re-reads; a server state change ends optimistic feedback for just this card. */
+export const externalFileVersion = (file: ExternalFile): string => JSON.stringify([file.key, file.command, file.state, file.error, file.attachment_id]);
 /** `mode` and `modes` of `auto_reply`, or `undefined` when they are absent or malformed (the switch is then on/off). */
 function parseModes(mode: unknown, modes: unknown): { mode: string; modes: ExternalReplyMode[] } | undefined {
   if (typeof mode !== 'string' || !Array.isArray(modes) || modes.length < 2 || modes.length > 6) return undefined;
@@ -203,7 +266,7 @@ export function sentAnswerId(text: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-type Row = Readonly<{ role: string; text: string; displayKind?: string; refSeq?: number; attachments?: readonly unknown[] }>;
+type Row = Readonly<{ role: string; text: string; displayKind?: string; refSeq?: number; attachments?: readonly unknown[]; files?: readonly ExternalFile[] }>;
 /** `sentId` on a user row: the chat message this input became. */
 export type SentRow<T> = T & Readonly<{ sentId?: number }>;
 export type MergedRows<T> = Readonly<{
@@ -264,7 +327,7 @@ export function mergeSentRows<T extends Row>(rows: readonly T[]): MergedRows<T> 
     const parts = segments(row.text), kept = parts.filter(part => !(part.line?.kind === 'out' && (owner.get(part.line.id) ?? index) < index));
     if (kept.length === parts.length) { result.push(row); return; }
     const text = kept.flatMap(part => part.raw).join('\n').replace(/\s+$/, '');
-    if (!text.trim() && !row.attachments?.length && row.refSeq !== undefined) { stand(row, owner.get(parts.find(part => !kept.includes(part))!.line!.id)!); return; }
+    if (!text.trim() && !row.attachments?.length && !row.files?.length && row.refSeq !== undefined) { stand(row, owner.get(parts.find(part => !kept.includes(part))!.line!.id)!); return; }
     result.push(reuse(row, `text:${text}`, () => ({ ...row, text })));
   });
   return { rows: result, alias, merged };

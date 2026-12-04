@@ -25,6 +25,8 @@ import { projectTimeline } from './timeline';
 import { VisibleReceiptHydrator } from './receiptHydration';
 import { RenderResourceProvider } from './RenderResources';
 import { AttachmentComposer, MessageAttachments, releaseComposerDraft } from './Attachments';
+import { ExternalMessageFiles } from './ExternalMessageFiles';
+import { externalFileFailure } from '../../../packages/client/src/externalChat';
 import { AttachmentFiles } from './attachmentFiles';
 import { isAgentTyping, TypingIndicator } from './TypingIndicator';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
@@ -130,8 +132,6 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
   // Read at tap time, so the gallery shows every attachment the timeline holds then.
   const galleryRows = useRef<readonly TimelineRow[]>([]);
   const gallery = useCallback(() => galleryRows.current.map(row => row.attachments), []);
-  const renderAttachments = useCallback((row: TimelineRow) => row.attachments?.length
-    ? <MessageAttachments files={attachmentFiles} attachments={row.attachments} gallery={gallery} server={config?.baseUrl} /> : null, [attachmentFiles, gallery, config?.baseUrl]);
   const [located, setLocated] = useState(false);
   // Only a finished open that showed no content is a failure. Not located and
   // not busy also covers an open that has not started yet (the first render,
@@ -279,6 +279,15 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
     try { if (!accountClient) throw new Error('offline'); await accountClient.switchAutoReply(id, choice, 'sw_' + Crypto.randomUUID()); }
     catch (failure) { setError('Auto-reply could not be changed. Try again.'); throw failure; }
   }, [accountClient]);
+  const fetchExternalFile = useCallback(async (command: string): Promise<string | undefined> => {
+    try { await client.fetchExternalFile(threadId, command, 'file_' + Crypto.randomUUID()); }
+    catch (failure) { return externalFileFailure(failure); }
+  }, [client, threadId]);
+  const renderAttachment = useCallback((attachment: Attachment) => <MessageAttachments files={attachmentFiles} attachments={[attachment]} gallery={gallery} server={config?.baseUrl} />, [attachmentFiles, gallery, config?.baseUrl]);
+  const renderAttachments = useCallback((row: TimelineRow) => bridged && row.files?.length
+    ? <ExternalMessageFiles items={row.files} attachments={row.attachments} disabled={accountClient?.connectionState !== 'online'} onFetch={fetchExternalFile} renderAttachment={renderAttachment} />
+    : row.attachments?.length ? <MessageAttachments files={attachmentFiles} attachments={row.attachments} gallery={gallery} server={config?.baseUrl} /> : null,
+    [bridged, accountClient?.connectionState, fetchExternalFile, renderAttachment, attachmentFiles, gallery, config?.baseUrl]);
   // This Session's side chats by anchor; the lists keep their identity while the side chats do not change.
   const sideSignature = !accountClient || sideSource ? '' : JSON.stringify([...accountClient.threads.values()]
     .filter(t => t.side_of?.thread_id === threadId && t.id !== threadId && !t.archived)

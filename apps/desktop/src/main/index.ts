@@ -582,6 +582,7 @@ const registerDesktopApi = (): void => {
   handle("desktop:retry-latest", async (event) => { await service.retryLatest(target(event)); });
   handle("desktop:stop-thread", async (event) => { await service.stopThread(target(event)); });
   // true/false = on/off; a string = the id of a reply mode that the bridge declared (the SDK checks it against the Thread).
+  handle("desktop:fetch-external-file", async (event, command: unknown) => { if (typeof command !== 'string' || command.length > 133) throw new Error('Invalid desktop request'); return service.fetchExternalFile(command, target(event)); });
   handle("desktop:switch-auto-reply", async (event, choice: unknown) => { if (typeof choice !== 'boolean' && !(typeof choice === 'string' && /^[a-z][a-z0-9_-]{0,15}$/.test(choice))) throw new Error('Invalid desktop request'); await service.switchAutoReply(choice, target(event)); });
   handle("desktop:cancel-queued", async (event, id: unknown) => { await service.cancelQueued(text(id, 200), target(event)); });
   handle("desktop:answer-vault-prompt", (event, id: unknown, answer: unknown) => service.answerVaultPrompt(text(id, 200), vaultAnswer(answer), target(event)));

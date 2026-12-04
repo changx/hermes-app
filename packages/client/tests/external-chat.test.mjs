@@ -6,7 +6,111 @@ const bundle = await build({ entryPoints: [new URL('../src/liveProtocol.ts', imp
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { parseCatalogue } = module.exports;
 
+import { parseExternalFiles, externalFileCard, externalFileSize, attachmentsWithoutFiles, externalFileVersion, externalFileFailure, ExternalFileFetchError } from '../dist/index.js';
 const binding = { source: 'telegram', account: 'jacob', chat_id: '975927515', chat_kind: 'dm' };
+const remoteFile = { key: '41', name: '报价单.pdf', size: 2411520, mime: 'application/pdf', command: '/tg-file 41', state: 'remote' };
+
+test('files: tolerant validation drops malformed items, never the message, and preserves file order', async () => {
+  const second = { ...remoteFile, key: '42', state: 'fetching' };
+  const attached = { ...remoteFile, key: '43', state: 'attached', attachment_id: 'att_document' };
+  const failed = { ...remoteFile, key: '44', state: 'failed', error: 'Download timed out' };
+  assert.deepEqual(parseExternalFiles([{ ...remoteFile, extra: 1 }, null, second, attached, failed]), [remoteFile, second, attached, failed]);
+  assert.deepEqual(parseExternalFiles([remoteFile, { ...remoteFile, name: 'duplicate key' }]), [remoteFile]);
+  for (const bad of [null, [], 1, {}, { ...remoteFile, key: 'bad key' }, { ...remoteFile, key: 'x'.repeat(65) },
+    { ...remoteFile, name: '../bad.pdf' }, { ...remoteFile, name: 'a\\b.pdf' }, { ...remoteFile, name: '\n' }, { ...remoteFile, name: '.' }, { ...remoteFile, name: 'x'.repeat(181) },
+    { ...remoteFile, size: 0.5 }, { ...remoteFile, size: -1 }, { ...remoteFile, size: '1' }, { ...remoteFile, size: Infinity }, { ...remoteFile, size: Number.MAX_SAFE_INTEGER + 1 },
+    { ...remoteFile, state: 'unknown' }, { ...remoteFile, state: 'attached' }, { ...remoteFile, state: 'failed' }, { ...remoteFile, error: 1 },
+    { ...remoteFile, command: '/tg-file 41\n/model x' }, { ...remoteFile, command: '/tg-file a b c d' }, { ...remoteFile, mime: 'not-a-mime' }, { ...remoteFile, mime: 'app//pdf' }, { ...remoteFile, attachment_id: '../bad' }])
+    assert.equal(parseExternalFiles([bad]), undefined, JSON.stringify(bad));
+  for (const bad of [undefined, null, {}, 'files', 1, []]) assert.equal(parseExternalFiles(bad), undefined);
+  assert.equal(parseExternalFiles(Array.from({ length: 11 }, (_, i) => ({ ...remoteFile, key: String(i) }))).length, 10);
+  assert.equal(parseExternalFiles([{ ...remoteFile, size: 0 }])[0].size, 0);
+  assert.deepEqual(parseExternalFiles([{ ...failed, name: '🧾'.repeat(180), error: 'First line\nSecond line' }]), [{ ...failed, name: '🧾'.repeat(180), error: 'First line\nSecond line' }]);
+  assert.equal(parseExternalFiles([{ ...remoteFile, size: Number.MAX_SAFE_INTEGER }])[0].size, Number.MAX_SAFE_INTEGER);
+  const sdk = new HermesClient({ token: () => 't', socket: { connect: async () => { throw Error('no socket'); } }, http: { request: async () => ({ status: 200, body: {
+    messages: [{ id: 'm', ref_seq: 1, role: 'assistant', text: '#41 ← James: file', created_at: 1.5, files: [null, remoteFile, { ...remoteFile, key: 'bad', size: '2' }, second] }], next_cursor: null, incomplete_turns: [], turn_outcomes: [] } }) } });
+  await sdk.history('th_tg0001');
+  assert.deepEqual(sdk.messages.get('th_tg0001')[0].files, [remoteFile, second]);
+  assert.equal(sdk.messages.get('th_tg0001')[0].created_at, 1.5);
+});
+
+test('files: shared card text, unknown size, attached references and no duplicate attachments', () => {
+  assert.deepEqual(externalFileCard(remoteFile), { state: 'remote', action: 'Download' });
+  assert.deepEqual(externalFileCard({ ...remoteFile, command: undefined }), { state: 'too_large', status: 'Too large for the App' });
+  assert.deepEqual(externalFileCard({ ...remoteFile, state: 'fetching' }), { state: 'fetching', status: 'Downloading…' });
+  assert.deepEqual(externalFileCard(remoteFile, true), { state: 'fetching', status: 'Downloading…' });
+  assert.deepEqual(externalFileCard({ ...remoteFile, state: 'failed', error: 'Expired' }), { state: 'failed', status: 'Expired', action: 'Retry' });
+  assert.deepEqual(externalFileCard(remoteFile, false, 'Unavailable'), { state: 'failed', status: 'Unavailable', action: 'Retry' });
+  const file = { ...remoteFile, state: 'attached', attachment_id: 'att_document' };
+  assert.deepEqual(externalFileCard(file, true, 'late failure'), { state: 'attached', status: 'Attached' });
+  assert.equal(externalFileCard({ ...file, state: 'failed', error: 'Expired', command: undefined }).action, undefined);
+  const attachments = [{ id: 'att_photo' }, { id: 'att_document' }];
+  assert.deepEqual(attachmentsWithoutFiles(attachments, [file]), [attachments[0]]);
+  assert.equal(attachmentsWithoutFiles(attachments, [remoteFile]), attachments);
+  assert.equal(attachmentsWithoutFiles(attachments), attachments);
+  assert.deepEqual([0, 4, 1024, 2411520, 2 * 1024 ** 3].map(externalFileSize), ['Size unknown', '4 B', '1 KB', '2.3 MB', '2 GB']);
+  assert.equal(externalFileVersion(remoteFile), externalFileVersion({ ...remoteFile, name: 'renamed.pdf' }));
+  assert.notEqual(externalFileVersion(remoteFile), externalFileVersion({ ...remoteFile, state: 'fetching' }));
+  assert.equal(externalFileFailure(new ExternalFileFetchError('File expired')), 'File expired');
+  assert.equal(externalFileFailure(new Error('HTTP 403 /private/path')), 'The file could not be downloaded. Try again.');
+});
+
+test('files: a download submits one hidden command, waits for its receipt, reports refusal and allows a retry', async () => {
+  const requests = []; let state = 'running', polls = 0, replies = ['✓ Saved'];
+  const sdk = new HermesClient({ token: () => 't', socket: { connect: async () => { throw Error('no socket'); } }, http: { request: async (method, path, token, body) => {
+    requests.push([method, path, body]);
+    if (method === 'POST') return { status: 202, body: { receipt: { id: 'rc_file', state } } };
+    return { status: 200, body: { receipt: { id: 'rc_file', state: ++polls < 2 ? 'running' : 'completed', replies } } };
+  } } });
+  sdk.threads.set('th_tg0001', { id: 'th_tg0001', project_id: 'p', title: 'TG · James', archived: false, external: binding });
+  const message = { id: 'm', ref_seq: 1, role: 'assistant', text: 'file', files: [remoteFile] };
+  sdk.messages.set('th_tg0001', [message]);
+  await sdk.fetchExternalFile('th_tg0001', '/tg-file 41', 'file_1');
+  assert.deepEqual(requests, [['POST', '/v1/threads/th_tg0001/messages', { client_message_id: 'file_1', text: '/tg-file 41', automated: true, hidden: true }],
+    ['GET', '/v1/receipts/rc_file', undefined], ['GET', '/v1/receipts/rc_file', undefined]]);
+  assert.equal(sdk.receipts.size, 0); assert.equal(sdk.messages.get('th_tg0001')[0], message, 'the client never mutates server state or inserts chat rows');
+  replies = ['Some progress', '  ✗ File expired']; polls = 2;
+  await assert.rejects(sdk.fetchExternalFile('th_tg0001', '/tg-file 41', 'file_2'), error => error instanceof ExternalFileFetchError && error.message === 'File expired');
+  state = 'completed'; replies = ['✓ Saved'];
+  message.files = [{ ...remoteFile, state: 'failed', error: 'File expired' }];
+  await sdk.fetchExternalFile('th_tg0001', '/tg-file 41', 'file_3');
+  assert.equal(requests.at(-1)[2].text, '/tg-file 41');
+  state = 'failed';
+  await assert.rejects(sdk.fetchExternalFile('th_tg0001', '/tg-file 41', 'file_4'), /did not complete/);
+  state = 'running';
+  const controller = new AbortController();
+  const waiting = sdk.fetchExternalFile('th_tg0001', '/tg-file 41', 'file_5', controller.signal); controller.abort(new Error('test abort'));
+  await assert.rejects(waiting, /abort/);
+});
+
+test('files: unknown commands, missing declarations, wrong Threads, normal/side chats and non-fetchable files send nothing', async () => {
+  const requests = [];
+  const sdk = new HermesClient({ token: () => 't', socket: { connect: async () => { throw Error('no socket'); } }, http: { request: async (...args) => { requests.push(args); throw Error('must not send'); } } });
+  const thread = { id: 'th_tg0001', project_id: 'p', title: 'TG · James', archived: false, external: binding };
+  sdk.threads.set(thread.id, thread);
+  const row = file => [{ id: 'm', ref_seq: 1, role: 'assistant', text: 'file', files: [file] }];
+  sdk.messages.set(thread.id, row(remoteFile));
+  for (const [id, command, request] of [[thread.id, '/model x', 'file_1'], ['th_other', '/tg-file 41', 'file_1'], [thread.id, '/tg-file 41', 'bad id']])
+    await assert.rejects(sdk.fetchExternalFile(id, command, request), /invalid file download/);
+  for (const state of ['fetching', 'attached']) {
+    sdk.messages.set(thread.id, row({ ...remoteFile, state }));
+    await assert.rejects(sdk.fetchExternalFile(thread.id, '/tg-file 41', 'file_1'), /invalid file download/);
+  }
+  sdk.messages.set(thread.id, row(remoteFile));
+  for (const value of [{ ...thread, external: undefined }, { ...thread, side_of: { thread_id: 'th_main', anchor_ref_seq: 1 } }]) {
+    sdk.threads.set(thread.id, value);
+    await assert.rejects(sdk.fetchExternalFile(thread.id, '/tg-file 41', 'file_1'), /invalid file download/);
+  }
+  assert.deepEqual(requests, []);
+});
+
+test('files: a merged echo with no remaining text retains its original file position', () => {
+  const rows = [{ role: 'user', text: 'mine', refSeq: 1 }, { role: 'assistant', displayKind: 'direct', text: '✓ Sent #41', refSeq: 2 },
+    { role: 'assistant', displayKind: 'final', text: '#41 → Jacob: mine', refSeq: 3, files: [remoteFile] }];
+  const result = mergeSentRows(rows);
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.rows[1].text, ''); assert.equal(result.rows[1].files, rows[2].files); assert.equal(result.rows[1].refSeq, 3);
+});
 
 test('external binding: a valid value is kept, a malformed value is dropped', () => {
   assert.deepEqual(parseThreadExternal(binding), binding);
