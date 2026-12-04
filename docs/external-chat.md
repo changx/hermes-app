@@ -101,6 +101,26 @@ Jamie 的要求：所有聊天默认 `decide`，私聊也一样；自动回复�
 - 菜单项和命令都来自桥接。客户端只提交桥接声明过的命令（`/tg-reply off|decide|mentions|all`），服务器也只接受这些隐藏命令。
 - 旧的客户端仍是开/关按钮：开 = `/tg-reply on`（保留当前模式），关 = `/tg-reply off`。
 
+### 8. 按需下载的文件（2026-12-03）
+
+Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不是需要下载这个文件」「原行」。tg-userbot 收到图片以外的文件时不下载（图片照常自动下载），消息上带一个文件列表（插件 `external_message_files`，`docs/external-messages.md` 的 “Files on demand”；tg-userbot `docs/design.md` 3.7）。
+
+- 消息的 `files` 列表按顺序显示在这条消息的附件位置，每项一张文件卡片：文件类型图标、文件名、大小。
+- 按状态显示：
+
+| `state` | 卡片 | 按钮 |
+|---|---|---|
+| `remote` | 文件名和大小 | **Download**（有 `command` 时才有；没有 `command` 的文件太大，卡片写 `Too large for the App`） |
+| `fetching` | 加 `Downloading…` 和转圈 | 没有 |
+| `failed` | 加错误原因（`error`） | **Retry**（提交同一条 `command`） |
+| `attached` | 换成这个附件（`attachment_id`），和普通附件一样能打开、保存、预览 | 附件自己的操作 |
+
+- 点 Download：`POST /v1/threads/{id}/messages`，`{client_message_id, text: <command>, automated: true, hidden: true}`，和自动回复开关相同。插件只允许隐藏 `remote` 或 `failed` 文件声明的 `command`。点击后卡片立刻显示 `Downloading…`，直到服务器给出新状态；receipt 的回复以 `✗` 开头时显示失败原因并恢复按钮。
+- 新状态和附件经同步事件到达，客户端重读这条消息。客户端不自己改状态。
+- 一条消息有几个文件时，每个文件一张卡片，互不影响。
+- 消息的 `attachments` 中被 `files` 项引用的附件不再单独显示，避免重复。
+- 只在桥接的主 Session 中显示按钮。side chat 复制的消息、没有 `files` 的旧消息、普通 Session 不变。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。
@@ -131,6 +151,7 @@ Jamie 的要求：所有聊天默认 `decide`，私聊也一样；自动回复�
 | 聊天消息 | `#<id> ← <发送者>[ ↩#<id>]: <文字>`，`→` 是本账号发出；多行消息的后续行没有行首 |
 | 编辑、删除 | `#<id> ✎ <发送者>: <文字>`、`#<id> 🗑 deleted` |
 | 发送成功的回复 | 一行，以 `✓` 开头，以 `#<id>` 结尾 |
+| 文件标记（模型看到的文字） | `[<kind>: <文件名> · <大小>]`；客户端不解析它，按钮只看消息的 `files` 字段 |
 | 回复一条消息 | 输入以 `#<id> ` 开头 |
 
 ### 代码
