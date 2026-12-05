@@ -11,7 +11,7 @@ const runAction: RunAction = command => window.hermesDesktop.runExternalAction(c
 export function ExternalMessageActions({ actions, disabled, onRun = runAction }: { actions?: readonly ExternalAction[]; disabled?: boolean; onRun?: RunAction }) {
   // One press at a time per message: Send and Dismiss of the same suggestion must not race.
   // The ref guards presses in the same tick; the state draws the other buttons disabled.
-  const [busyKey, setBusyKey] = useState<string>(), owner = useRef<string>();
+  const [busyKey, setBusyKey] = useState<string>(), owner = useRef<string | undefined>(undefined);
   if (!actions?.length) return null;
   const claim = (key: string, busy: boolean): boolean => {
     if (busy) { if (owner.current !== undefined && owner.current !== key) return false; owner.current = key; setBusyKey(key); return true; }
