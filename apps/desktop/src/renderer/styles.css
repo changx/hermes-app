@@ -854,6 +854,17 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .external-file-status { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--app-muted); font-size: calc(var(--app-font-size) * .85); overflow-wrap: anywhere; }
 .external-file-error { color: #b42318; }
 .external-file-status .conversation-loading-spinner { width: 14px; height: 14px; flex-shrink: 0; }
+/* Buttons of an external message, for example Send to Telegram on a suggested reply. */
+.external-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.external-action { display: inline-flex; align-items: center; gap: 8px; }
+.external-action-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid #d3dce8; border-radius: 8px; color: #2b3a4d; background: #fff; font: inherit; font-size: calc(var(--app-font-size) * .9); cursor: pointer; }
+.external-action-button:not(:disabled):hover { background: #f0f4f9; }
+.external-action-button:disabled { cursor: default; opacity: .6; }
+.external-action-primary { border-color: #229ED9; color: #fff; background: #229ED9; }
+.external-action-primary:not(:disabled):hover { background: #1b8ac0; }
+.external-action-button .conversation-loading-spinner { width: 12px; height: 12px; }
+.external-action-note { color: var(--app-muted); font-size: calc(var(--app-font-size) * .85); overflow-wrap: anywhere; white-space: pre-line; }
+.external-action-error { color: #b42318; }
 .attachment-image { display: block; width: 100%; height: 260px; overflow: hidden; padding: 0; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-background); cursor: pointer; }
 .attachment-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .attachment-thumbnail-host { display: inline-flex; flex: 0 0 40px; width: 40px; height: 40px; }
@@ -1060,6 +1071,11 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .composer-auto-off .composer-auto-dot { background: transparent; box-shadow: inset 0 0 0 1.5px #8a94a3; }
 .composer-auto-paused .composer-auto-dot { background: #b7791f; }
 .composer-auto-label { font-weight: 600; }
+/* Assist mode: the entry to waiting suggested replies (opens their side chat). */
+.composer-toolbar > button.composer-suggestion { gap: 6px; width: auto; height: 24px; padding: 0 10px 0 8px; border: 1px solid #b9d3f5; border-radius: 999px; color: #1f5fae; background: #eef5ff; font: inherit; font-size: calc(var(--app-font-size) - 2px); font-weight: 600; line-height: 1; white-space: nowrap; }
+.composer-toolbar > button.composer-suggestion:hover { background: #e1edfd; }
+.composer-suggestion-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #4DA3FF; }
+.side-mark-suggestion { color: #1f5fae; font-weight: 600; }
 .composer-auto-off .composer-auto-label { color: var(--app-muted); }
 .composer-auto-until { color: var(--app-muted); font-variant-numeric: tabular-nums; }
 .user-message-sent { color: var(--app-muted); font-size: calc(var(--app-font-size) * .75); font-variant-numeric: tabular-nums; cursor: default; }

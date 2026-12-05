@@ -1,4 +1,5 @@
 import { ExternalMessageFiles } from './external-message-files';
+import { ExternalMessageActions } from './external-message-actions';
 import { AttachmentSequence, AttachmentView } from "./attachment-view";
 import { AttachmentThumbnail } from './attachment-thumbnail';
 import { SettingsButton } from './settings';
@@ -28,7 +29,7 @@ import { setSessionTodo } from './todo-toggle';
 import { VaultPromptCard } from './vault-prompt-card';
 import type { DesktopAttachment, DesktopMessage, DesktopSnapshot, DesktopThread } from "../shared/desktop-api";
 import { SideMark, useSideChats } from './side-chats';
-import { autoReplySwitch, externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
+import { autoReplySwitch, externalSuggestion, externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
 import { onReplyRequest } from './reply-request';
 import { MessageIcon } from './message-toolbar';
 import { ATTACHMENT_SIZE_RULE } from "../shared/attachment-input";
@@ -89,9 +90,10 @@ const RenameDialog = ({ thread, close }: { thread: DesktopSnapshot['threads'][nu
   </form></div>;
 };
 
-const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, reply = false, sides, filesDisabled }: { message: SentRow<DesktopMessage>; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
+const MessageRow = memo(({ message, continuation, hidden = false, focused = false, toolbar = false, canRetry = false, running = false, branch = false, sources = false, side = false, toMain = false, reply = false, sides, suggested, filesDisabled }: { message: SentRow<DesktopMessage>; continuation: boolean; hidden?: boolean; focused?: boolean; toolbar?: boolean; canRetry?: boolean; running?: boolean; branch?: boolean; sources?: boolean;
   /** Side chat button; Send to main (in a side chat panel); this message's side chats (the anchor mark). */ side?: boolean; toMain?: boolean; sides?: readonly DesktopThread[];
-  /** Bridged Session (docs/external-chat.md): chat messages have Reply and file cards. */ reply?: boolean; filesDisabled?: boolean }) => {
+  /** Bridged Session (docs/external-chat.md): chat messages have Reply and file cards. */ reply?: boolean; filesDisabled?: boolean;
+  /** The side chat that holds a waiting suggested reply (tg-userbot assist mode): its mark says so. */ suggested?: string }) => {
   const revealed = useRef(false);
   if (!hidden) revealed.current = true;
   // A never-opened process does not parse Markdown or initialize attachments.
@@ -114,8 +116,9 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
       </section>;
     })}</div>
     {reply ? <ExternalMessageFiles files={message.files} attachments={message.attachments} disabled={filesDisabled} /> : message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
+    {message.actions?.length ? <ExternalMessageActions actions={message.actions} disabled={filesDisabled} /> : null}
     {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} reply={reply} />}
-    {sides?.length ? <SideMark sides={sides} /> : null}
+    {sides?.length ? <SideMark sides={sides} suggested={suggested} /> : null}
     {message.feedback && <div className="receipt">{message.feedback}</div>}
     {message.sendError && <div className="message-warning">{message.sendError}</div>}
     {warning ? <div className="receipt message-warning">{warning}{message.clientMessageId ? <button type="button" onClick={() => safely(window.hermesDesktop.retryMessage(message.clientMessageId!))}>Retry safely</button> : null}</div> : null}
@@ -140,6 +143,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   // A bridged Session (docs/external-chat.md) is a chat client: no agent turn runs in it, so nothing can be retried.
   // A sent input, the bridge's answer and the returned chat line show as one row.
   const bridged = !!result?.external && !inSide;
+  const suggestedSide = bridged ? result?.external?.auto_reply?.suggestion?.thread_id : undefined;
   const shown = useMemo(() => bridged ? mergeSentRows(snapshot.messages) : { rows: snapshot.messages as readonly SentRow<DesktopMessage>[], alias: NO_REFS, merged: NO_MERGED }, [bridged, snapshot.messages]);
   const rows = shown.rows;
   // Retry re-runs only the latest turn (core /retry): the last final reply with no later input.
@@ -267,7 +271,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
           {group?.key === message.id && <div className="work-heading"><button type="button" className="work-toggle" aria-expanded={expanded} onClick={() => setWorkChoices(old => ({ ...old, [choiceKey(group)]: { completion: group.completion, expanded: !expanded } }))}>{group.label}<span className="work-chevron" aria-hidden="true">{expanded ? '\ue001' : '\ue002'}</span></button></div>}
           <MessageRow message={message} continuation={continuation} hidden={!expanded} focused={focusedRef !== undefined && message.refSeq === focusedRef} toolbar canRetry={message.id === retryId} running={busyTurn}
             branch={snapshot.supportsThreadBranch === true && !inSide} sources={snapshot.supportsMessageSources === true}
-            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} reply={bridged} filesDisabled={snapshot.connectionState !== 'online'} sides={message.refSeq !== undefined ? sideMarks.get(message.refSeq) : undefined} />
+            side={snapshot.supportsThreadSide === true && !inSide} toMain={snapshot.sidePanel === true} reply={bridged} filesDisabled={snapshot.connectionState !== 'online'} sides={message.refSeq !== undefined ? sideMarks.get(message.refSeq) : undefined} suggested={suggestedSide} />
         </div>;
       }) : !snapshot.errorMessage ? <div className="conversation-empty"><div className="empty-mark" aria-hidden="true">H</div><h3>No messages yet</h3><p>This conversation is ready when you are.</p></div> : null}
       {awaitingWork && <div className="work-heading awaiting-agent-work" role="status"><span className="work-toggle">Working<span className="work-chevron" aria-hidden="true">{'\ue001'}</span></span></div>}
@@ -424,6 +428,8 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
       .then(id => { const choice = choices.find((_, index) => id === `reply-mode-${index}`); if (choice && mounted.current) ask(choice.id); }, () => {});
   };
   const autoHint = autoSwitch ? `${autoSwitch.status} Click to ${autoSwitch.action}.` : '';
+  // Assist mode: suggested replies wait in a side chat; the entry opens it.
+  const suggestion = target ? externalSuggestion(thread?.external) : undefined;
   return <footer className="composer" aria-label="Message composer" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) safely(attach([...event.dataTransfer.files])); }}>
     {(error || rejected?.sendError) && <p role="alert">{error || rejected?.sendError}</p>}
     {running ? <div className="running-row">
@@ -441,6 +447,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
         {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}
         {autoSwitch && <button type="button" className={`composer-auto composer-auto-${autoSwitch.mode}`} aria-haspopup={autoSwitch.choices ? 'menu' : undefined} aria-pressed={autoSwitch.choices ? undefined : autoSwitch.mode === 'on' ? true : autoSwitch.mode === 'off' ? false : 'mixed'} aria-label={autoHint} data-tooltip={autoHint} disabled={!online || !!switching} aria-busy={!!switching} onClick={switchAuto}><span className="composer-auto-dot" aria-hidden="true" /><span className="composer-auto-label">{autoSwitch.label}</span>{autoSwitch.until ? <span className="composer-auto-until">{autoSwitch.until}</span> : null}</button>}
+        {suggestion && <button type="button" className="composer-suggestion" aria-label={`${suggestion.label}. Open it in its side chat.`} data-tooltip="Open the suggested reply in its side chat" onClick={() => safely(window.hermesDesktop.openSideChat(suggestion.threadId))}><span className="composer-suggestion-dot" aria-hidden="true" /><span>{suggestion.label}</span></button>}
         <button type="button" className="send-button" aria-label="Send message" title={target ? `Send ${target.label.replace(/^To /, 'to ')}` : "Send message"} onClick={() => safely(submit())} disabled={!threadId || busy || (!text.trim() && !attachments.length)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
       </div>
     </div>

@@ -3,7 +3,7 @@ import type { DesktopUpdate } from "./snapshot-delta";
 import type { LabelDetail } from '../../../../packages/client/src/sessionLabels';
 import type { Automation, AutomationThread } from '../../../../packages/client/src/automations';
 import type { ConnectionGroups } from '../../../../packages/client/src/connectionGroups';
-import type { ExternalFile, ThreadExternal } from '../../../../packages/client/src/externalChat';
+import type { ExternalAction, ExternalFile, ThreadExternal } from '../../../../packages/client/src/externalChat';
 
 export type DesktopTabKind = 'new' | 'session' | 'automation' | 'automations' | 'remote-screen';
 export type DesktopPhase = "restoring" | "unpaired" | "pairing" | "connected";
@@ -104,6 +104,8 @@ export type DesktopMessage = Readonly<{
   toolCalls: readonly DesktopToolCall[];
   attachments: readonly DesktopAttachment[];
   files?: readonly ExternalFile[];
+  /** Buttons of an external message, for example Send to Telegram on a suggested reply (tg-userbot assist mode). */
+  actions?: readonly ExternalAction[];
 }>;
 export type DesktopSnapshot = Readonly<{
   /** The main window lists only the connections of the active group; Settings lists every connection. */
@@ -442,6 +444,8 @@ export interface HermesDesktopApi {
   switchAutoReply(choice: boolean | string): Promise<void>;
   /** undefined: accepted; a string: a user-facing download failure. */
   fetchExternalFile(command: string): Promise<string | undefined>;
+  /** Run a button of an external message in this page's Session. Resolves with the bridge's refusal text, or `undefined`; the new state arrives in the snapshot. */
+  runExternalAction(command: string): Promise<string | undefined>;
   cancelQueued(receiptId: string): Promise<void>;
   answerInteraction(interactionId: string, choice: string): Promise<void>;
   answerVaultPrompt(promptId: string, answer: DesktopVaultAnswer): Promise<DesktopVaultAnswerResult>;

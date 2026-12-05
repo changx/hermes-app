@@ -5,7 +5,7 @@ import type { SendRecord } from './send';
 import { validTimestampSeconds } from './messageTime.ts';
 
 export interface Reaction { emoji: string; label: string; source: 'agent' }
-export interface TimelineRow { /** Bridged sessions (docs/external-chat.md): the chat message this sent input became. */ sentId?: number; key: string; role: string; text: string; sender?: string; displayKind?: Message['display_kind']; model?: string; noticeKind?: Message['notice_kind']; timestamp?: number; toolCalls?: Message['tool_calls']; continuation?: boolean; refSeq?: number; optimistic?: boolean; status?: SendRecord['status']; attachments?: Message['attachments']; files?: Message['files']; reactionSlot?: boolean; reaction?: Reaction; feedback?: string; sendError?: string; receipt?: Receipt }
+export interface TimelineRow { /** Bridged sessions (docs/external-chat.md): the chat message this sent input became. */ sentId?: number; key: string; role: string; text: string; sender?: string; displayKind?: Message['display_kind']; model?: string; noticeKind?: Message['notice_kind']; timestamp?: number; toolCalls?: Message['tool_calls']; continuation?: boolean; refSeq?: number; optimistic?: boolean; status?: SendRecord['status']; attachments?: Message['attachments']; files?: Message['files']; actions?: Message['actions']; reactionSlot?: boolean; reaction?: Reaction; feedback?: string; sendError?: string; receipt?: Receipt }
 
 const agentState: Record<NonNullable<Receipt['processing']>, Reaction | undefined> = {
   running: { emoji: '👀', label: 'Working', source: 'agent' },
@@ -59,7 +59,7 @@ export function projectTimeline(messages: readonly Message[], record: SendRecord
     // Cache hydration cannot change a published row's identity or its position.
     const serverTime = m.created_at;
     const timestamp = validTimestampSeconds(serverTime) ? serverTime : item?.createdAt;
-    return { key: m.role === 'user' && m.client_message_id ? `local:${m.client_message_id}` : `ref:${m.ref_seq}`, role: m.role, text: userMessageText(m), refSeq: m.ref_seq, attachments: m.attachments, ...(m.files ? { files: m.files } : {}),
+    return { key: m.role === 'user' && m.client_message_id ? `local:${m.client_message_id}` : `ref:${m.ref_seq}`, role: m.role, text: userMessageText(m), refSeq: m.ref_seq, attachments: m.attachments, ...(m.files ? { files: m.files } : {}), ...(m.actions ? { actions: m.actions } : {}),
       ...(m.role === 'user' && m.sender ? { sender: m.sender } : {}),
       ...(m.display_kind ? { displayKind: m.display_kind } : {}),
       ...(m.model ? { model: m.model } : {}),

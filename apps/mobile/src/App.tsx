@@ -26,7 +26,8 @@ import { VisibleReceiptHydrator } from './receiptHydration';
 import { RenderResourceProvider } from './RenderResources';
 import { AttachmentComposer, MessageAttachments, releaseComposerDraft } from './Attachments';
 import { ExternalMessageFiles } from './ExternalMessageFiles';
-import { externalFileFailure } from '../../../packages/client/src/externalChat';
+import { externalActionFailure, externalFileFailure, externalSuggestion } from '../../../packages/client/src/externalChat';
+import { ExternalMessageActions } from './ExternalMessageActions';
 import { AttachmentFiles } from './attachmentFiles';
 import { isAgentTyping, TypingIndicator } from './TypingIndicator';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
@@ -283,18 +284,29 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
     try { await client.fetchExternalFile(threadId, command, 'file_' + Crypto.randomUUID()); }
     catch (failure) { return externalFileFailure(failure); }
   }, [client, threadId]);
+  const runExternalAction = useCallback(async (command: string): Promise<string | undefined> => {
+    try { await client.runExternalAction(threadId, command, 'act_' + Crypto.randomUUID()); }
+    catch (failure) { return externalActionFailure(failure); }
+  }, [client, threadId]);
+  // Assist mode: the entry to waiting suggested replies of a bridged chat.
+  const suggestionKey = external?.auto_reply?.suggestion ? `${external.auto_reply.suggestion.count}:${external.auto_reply.suggestion.thread_id}` : '';
+  const suggestion = useMemo(() => externalSuggestion(external), [suggestionKey]);
+  const openSuggestion = useCallback((id: string) => latest.current.navigation.thread(id), []);
   const renderAttachment = useCallback((attachment: Attachment) => <MessageAttachments files={attachmentFiles} attachments={[attachment]} gallery={gallery} server={config?.baseUrl} />, [attachmentFiles, gallery, config?.baseUrl]);
-  const renderAttachments = useCallback((row: TimelineRow) => bridged && row.files?.length
-    ? <ExternalMessageFiles items={row.files} attachments={row.attachments} disabled={accountClient?.connectionState !== 'online'} onFetch={fetchExternalFile} renderAttachment={renderAttachment} />
-    : row.attachments?.length ? <MessageAttachments files={attachmentFiles} attachments={row.attachments} gallery={gallery} server={config?.baseUrl} /> : null,
-    [bridged, accountClient?.connectionState, fetchExternalFile, renderAttachment, attachmentFiles, gallery, config?.baseUrl]);
+  const renderAttachments = useCallback((row: TimelineRow) => {
+    const files = bridged && row.files?.length
+      ? <ExternalMessageFiles items={row.files} attachments={row.attachments} disabled={accountClient?.connectionState !== 'online'} onFetch={fetchExternalFile} renderAttachment={renderAttachment} />
+      : row.attachments?.length ? <MessageAttachments files={attachmentFiles} attachments={row.attachments} gallery={gallery} server={config?.baseUrl} /> : null;
+    // Buttons of an external message (a suggested-reply card in a side chat): in any Session that has them.
+    return row.actions?.length ? <>{files}<ExternalMessageActions actions={row.actions} disabled={accountClient?.connectionState !== 'online'} onRun={runExternalAction} /></> : files;
+  }, [bridged, accountClient?.connectionState, fetchExternalFile, runExternalAction, renderAttachment, attachmentFiles, gallery, config?.baseUrl]);
   // This Session's side chats by anchor; the lists keep their identity while the side chats do not change.
   const sideSignature = !accountClient || sideSource ? '' : JSON.stringify([...accountClient.threads.values()]
     .filter(t => t.side_of?.thread_id === threadId && t.id !== threadId && !t.archived)
-    .map(t => [t.id, t.title, t.side_of!.anchor_ref_seq, !!t.running, !!t.completed_unread, t.last_message_at ?? 0]));
+    .map(t => [t.id, t.title, t.side_of!.anchor_ref_seq, !!t.running, !!t.completed_unread, t.last_message_at ?? 0, t.id === suggestion?.threadId]));
   const sides = useMemo(() => {
-    const list = (sideSignature ? JSON.parse(sideSignature) as [string, string, number, boolean, boolean, number][] : [])
-      .map(([id, title, anchor, running, unread, at]) => ({ id, title, anchor, running, completed_unread: unread, lastMessageAt: at }));
+    const list = (sideSignature ? JSON.parse(sideSignature) as [string, string, number, boolean, boolean, number, boolean][] : [])
+      .map(([id, title, anchor, running, unread, at, suggested]) => ({ id, title, anchor, running, completed_unread: unread, lastMessageAt: at, ...(suggested ? { suggested } : {}) }));
     return sideChatsByAnchor(list, side => side.anchor) as ReadonlyMap<number, readonly SideChatRow[]>;
   }, [sideSignature]);
   const messageActions = useMemo<MessageActions>(() => ({
@@ -516,7 +528,7 @@ const MountedThreadScreen = memo(function MountedThreadScreen({ client, threadId
         : { headerRight: () => <SessionOptionsButton {...headerButtons} /> }) }} />
     {!!(error || connectionError) && <Text style={styles.error}>{error || connectionError}</Text>}
     {accountClient?.supportsSessionLabels && withoutTodo(selected.markers).length > 0 && <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}><LabelPills markers={withoutTodo(selected.markers)} /></View>}
-    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={shownRows} composerTarget={composerTarget} autoReply={autoReply} autoReplyDisabled={accountClient?.connectionState !== 'online'} onAutoReply={switchAutoReply}
+    <ChatTimeline key="timeline" ref={timelineRef} active={focusedRef.current} threadId={threadId} rows={shownRows} composerTarget={composerTarget} autoReply={autoReply} autoReplyDisabled={accountClient?.connectionState !== 'online'} onAutoReply={switchAutoReply} suggestion={suggestion} onSuggestion={openSuggestion}
       targetRef={located ? shownRef(anchor) : undefined} onLatest={anchor === undefined ? undefined : showLatest}
       locatingMessage={!located && !historyBusy && openFailed ? client.supportsLatest ? 'Could not load this conversation. Try opening it again.' : 'Could not open this yet. It will resume when the connection returns.' : undefined}
       onLocateNext={!located ? () => { setError(''); void openThread(threadId, anchor); } : undefined} locatingBusy={historyBusy || awaitingOpen}

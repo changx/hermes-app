@@ -14,7 +14,11 @@
  */
 export type ExternalAutoReply = Readonly<{ state: 'on' | 'off'; paused_until?: number; on_command: string; off_command: string;
   /** Plugin `thread_external_reply_modes`: the id of the current reply mode, one of `modes`. */ mode?: string;
-  /** The reply modes the bridge offers for this chat; each has its own command. Absent: a plain on/off switch. */ modes?: readonly ExternalReplyMode[] }>;
+  /** The reply modes the bridge offers for this chat; each has its own command. Absent: a plain on/off switch. */ modes?: readonly ExternalReplyMode[];
+  /** Plugin `thread_external_suggestion` (tg-userbot assist mode): suggested replies wait in a side chat of this Thread. */ suggestion?: ExternalSuggestion }>;
+
+/** Open suggested replies of a bridged chat: how many, and the side chat that holds the newest one. */
+export type ExternalSuggestion = Readonly<{ count: number; thread_id: string }>;
 
 /** One reply mode of a bridged chat, for example `{ id: 'decide', label: 'When needed', command: '/tg-reply decide' }`. */
 export type ExternalReplyMode = Readonly<{ id: string; label: string; command: string }>;
@@ -79,6 +83,62 @@ export function externalFileSize(bytes: number): string {
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${['B', 'KB', 'MB', 'GB'][unit]}`;
 }
 
+/** State of a message action (plugin `external_message_actions`): what its button shows. */
+export type ExternalActionState = 'ready' | 'running' | 'done' | 'failed' | 'hidden';
+/** A button on an external message, for example "Send to Telegram" on a suggested reply (tg-userbot assist mode). */
+export type ExternalAction = Readonly<{ key: string; label: string; command: string; style: 'primary' | 'default'; state: ExternalActionState; note?: string }>;
+
+const ACTION_STATES: readonly string[] = ['ready', 'running', 'done', 'failed', 'hidden'];
+// No control characters except line breaks in a note, none at all in a label.
+const hasControl = (text: string, breaks: boolean) => [...text].some(c => { const n = c.codePointAt(0)!; return (n < 32 && !(breaks && (c === '\n'))) || (n >= 127 && n < 160); });
+
+/** The `actions` of a message. Malformed items are dropped one by one; the message and its text stay. */
+export function parseExternalActions(value: unknown): ExternalAction[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const actions: ExternalAction[] = [];
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const { key, label, command, style, state, note } = item as Record<string, unknown>;
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(key) || actions.some(a => a.key === key)) continue;
+    if (typeof label !== 'string' || !label.length || [...label].length > 40 || label.trim() !== label || hasControl(label, false)) continue;
+    if (typeof command !== 'string' || !SWITCH_COMMAND.test(command) || actions.some(a => a.command === command)) continue;
+    if (style !== undefined && style !== 'primary' && style !== 'default') continue;
+    if (typeof state !== 'string' || !ACTION_STATES.includes(state)) continue;
+    if (note !== undefined && (typeof note !== 'string' || !note.length || [...note].length > 200 || hasControl(note, true))) continue;
+    actions.push({ key, label, command, style: style === 'primary' ? 'primary' : 'default', state: state as ExternalActionState,
+      ...(note === undefined ? {} : { note: note as string }) });
+    if (actions.length === 4) break;
+  }
+  return actions.length ? actions : undefined;
+}
+
+/** A refused action: the bridge's own answer (after `✗`), safe to show. */
+export class ExternalActionError extends Error {
+  constructor(reason: string) { super(reason); this.name = 'ExternalActionError'; }
+}
+export const externalActionFailure = (error: unknown): string => error instanceof ExternalActionError ? error.message : 'That did not work. Try again.';
+
+/** What one action shows. `pending`/`failure` are the device's own wait and error; the server state wins when it changes. */
+export type ExternalActionView = Readonly<{
+  /** `button`: a button (disabled while `busy`); `note`: only the note text; `none`: nothing. */ kind: 'button' | 'note' | 'none';
+  busy: boolean; /** Plain text under or beside the button: the result (`done`) or the reason of a failure. */ note?: string; failed: boolean;
+}>;
+export function externalActionView(action: ExternalAction, pending = false, failure?: string): ExternalActionView {
+  if (action.state === 'done') return { kind: action.note ? 'note' : 'none', busy: false, failed: false, ...(action.note ? { note: action.note } : {}) };
+  if (action.state === 'hidden') return { kind: action.note ? 'note' : 'none', busy: false, failed: false, ...(action.note ? { note: action.note } : {}) };
+  if (action.state === 'running' || pending) return { kind: 'button', busy: true, failed: false };
+  const reason = failure ?? (action.state === 'failed' ? action.note ?? 'That did not work.' : undefined);
+  return { kind: 'button', busy: false, failed: reason !== undefined, ...(reason ? { note: reason } : {}) };
+}
+/** Stable through harmless re-reads; a server change of this action ends the device's wait for it. */
+export const externalActionVersion = (action: ExternalAction): string => JSON.stringify([action.key, action.command, action.state, action.note]);
+
+/** The entry to the waiting suggested replies of a bridged chat, or `undefined`. */
+export function externalSuggestion(external: ThreadExternal | undefined): Readonly<{ threadId: string; count: number; label: string }> | undefined {
+  const s = external?.auto_reply?.suggestion;
+  return s ? { threadId: s.thread_id, count: s.count, label: s.count === 1 ? 'Suggested reply' : `${s.count} suggested replies` } : undefined;
+}
+
 /** The ordinary attachment list excludes files already displayed at their original position. Call only in a bridged main Session. */
 export function attachmentsWithoutFiles<T extends { id: string }>(attachments: readonly T[], files?: readonly ExternalFile[]): readonly T[] {
   const ids = new Set(files?.flatMap(file => file.attachment_id ? [file.attachment_id] : []) ?? []);
@@ -107,8 +167,15 @@ export function parseAutoReply(value: unknown): ExternalAutoReply | undefined {
   if (state !== 'on' && state !== 'off') return undefined;
   if (typeof on_command !== 'string' || typeof off_command !== 'string' || !SWITCH_COMMAND.test(on_command) || !SWITCH_COMMAND.test(off_command) || on_command === off_command) return undefined;
   const paused = typeof paused_until === 'number' && Number.isFinite(paused_until) && paused_until > 0 ? paused_until : undefined;
-  const choice = parseModes(mode, modes);
-  return { state, on_command, off_command, ...(paused === undefined ? {} : { paused_until: paused }), ...(choice ?? {}) };
+  const choice = parseModes(mode, modes), suggestion = parseSuggestion((value as Record<string, unknown>).suggestion);
+  return { state, on_command, off_command, ...(paused === undefined ? {} : { paused_until: paused }), ...(choice ?? {}), ...(suggestion ? { suggestion } : {}) };
+}
+/** `suggestion` of `auto_reply`; `undefined` when absent or malformed (no entry is shown). */
+function parseSuggestion(value: unknown): ExternalSuggestion | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const { count, thread_id } = value as Record<string, unknown>;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 999) return undefined;
+  return typeof thread_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(thread_id) ? { count, thread_id } : undefined;
 }
 
 /**
@@ -156,17 +223,18 @@ export function autoReplySwitch(auto: ExternalAutoReply, now: number, clock: (se
   return { mode: 'on', label: 'Auto-reply on', status: 'Auto-reply is on. The agent handles new messages in this chat.', action: 'turn auto-reply off', next: 'off' };
 }
 
-/** The switch of a bridge that offers reply modes: the label names the mode, and a press opens the menu. */
+/** The switch of a bridge that offers reply modes: tg-userbot assist mode (2026-12-04). The agent prepares suggested replies
+ * and never sends by itself; the mode says when it prepares them. The label names the mode, and a press opens the menu. */
 function modeSwitch(auto: ExternalAutoReply, modes: readonly ExternalReplyMode[], current: ExternalReplyMode, now: number, clock: (seconds: number) => string): AutoReplySwitch {
   const choices = modes.map(m => ({ id: m.id, label: m.label, current: m.id === current.id }));
-  const action = 'choose how the agent replies';
-  if (auto.state === 'off') return { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action, next: 'on', choices };
+  const action = 'choose when the agent prepares replies';
+  if (auto.state === 'off') return { mode: 'off', label: 'Assist off', status: 'Assist is off. The agent prepares no replies for this chat.', action, next: 'on', choices };
   const name = current.label.charAt(0).toLowerCase() + current.label.slice(1);
   if (auto.paused_until !== undefined && auto.paused_until > now) {
     const until = `until ${clock(auto.paused_until)}`;
-    return { mode: 'paused', label: 'Auto-reply paused', until, status: `Auto-reply (${name}) is paused ${until}, because you sent a message to this chat.`, action, next: 'on', endsIn: auto.paused_until - now, choices };
+    return { mode: 'paused', label: 'Assist paused', until, status: `Assist (${name}) is paused ${until}, because you sent a message to this chat.`, action, next: 'on', endsIn: auto.paused_until - now, choices };
   }
-  return { mode: 'on', label: `Auto-reply: ${name}`, status: `Auto-reply is on: ${name}.`, action, next: 'off', choices };
+  return { mode: 'on', label: `Assist: ${name}`, status: `Assist is on: ${name}. The agent prepares suggested replies; only you send them.`, action, next: 'off', choices };
 }
 
 /** The command for a press: `true`/`false` = on/off, a string = that reply mode. `undefined` when the bridge did not declare it. */

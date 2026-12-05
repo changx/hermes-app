@@ -10,7 +10,7 @@ import { sideMarkLabel } from '../../../packages/client/src/sideChats';
 import { replyTargets, type ReplyTarget } from '../../../packages/client/src/externalChat';
 
 /** A side chat as the anchor mark lists it (docs/side-chat.md). */
-export type SideChatRow = Readonly<{ id: string; title: string; running?: boolean; completed_unread?: boolean }>;
+export type SideChatRow = Readonly<{ id: string; title: string; running?: boolean; completed_unread?: boolean; /** Holds a waiting suggested reply (assist mode). */ suggested?: boolean }>;
 
 /** Actions under a final reply. Absent handlers hide their button. */
 export interface MessageActions {
@@ -90,13 +90,14 @@ export function MessageToolbar({ row, actions, canRetry, running }: { row: Timel
 
 /** Under an anchor message of the source Session: not a message; it opens the side chat(s). */
 export function SideMark({ sides, onOpen }: { sides: readonly SideChatRow[]; onOpen: (sides: readonly SideChatRow[]) => void }) {
-  const running = sides.some(side => side.running), unread = sides.some(side => side.completed_unread);
+  const running = sides.some(side => side.running), unread = sides.some(side => side.completed_unread), suggested = sides.some(side => side.suggested);
   const text = sideMarkLabel(sides.length);
   return <View style={styles.markRow}>
-    <Pressable testID="side-mark" accessibilityRole="button" accessibilityLabel={[text, running && 'running', unread && 'unread result'].filter(Boolean).join(', ')} hitSlop={6}
+    <Pressable testID="side-mark" accessibilityRole="button" accessibilityLabel={[text, suggested && 'suggested reply waiting', running && 'running', unread && 'unread result'].filter(Boolean).join(', ')} hitSlop={6}
       onPress={() => onOpen(sides)} style={({ pressed }) => [styles.mark, pressed && styles.pressed]}>
       <SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'forum' }} size={13} tintColor="#697b90" weight="regular" fallback={null} />
       <Text style={styles.markText}>{text}</Text>
+      {suggested && <Text style={styles.markSuggested}>Suggested reply</Text>}
       {running && <View style={[styles.dot, styles.running]} />}
       {unread && <View style={[styles.dot, styles.unread]} />}
     </Pressable>
@@ -107,6 +108,7 @@ const styles = StyleSheet.create({
   markRow: { flexDirection: 'row', marginTop: 6, marginLeft: -4 },
   mark: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: '#cfd6de' },
   markText: { color: '#697b90', fontSize: 12 },
+  markSuggested: { color: '#1f5fae', fontSize: 12, fontWeight: '600' },
   dot: { width: 7, height: 7, borderRadius: 4 }, running: { backgroundColor: '#16a34a' }, unread: { backgroundColor: '#4DA3FF' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 8, marginLeft: -6 },
   button: { width: 34, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },

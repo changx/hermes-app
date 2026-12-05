@@ -17,8 +17,9 @@ export type { SessionTextHit, SessionTextPage, SessionTextRefinement } from './s
 export { threadModelOptions, threadModelLabel, threadModelKey, threadModelRequest, threadModelSwitchCommand, type ThreadModelOption } from './threadModel';
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
-import { autoReplyCommand, parseThreadExternal, parseExternalFiles, ExternalFileFetchError, type ExternalFile, type ThreadExternal } from './externalChat';
+import { autoReplyCommand, parseThreadExternal, parseExternalFiles, parseExternalActions, ExternalFileFetchError, ExternalActionError, type ExternalAction, type ExternalFile, type ThreadExternal } from './externalChat';
 export { parseExternalFiles, externalFileCard, externalFileSize, attachmentsWithoutFiles, externalFileVersion, externalFileFailure, ExternalFileFetchError, type ExternalFile } from './externalChat';
+export { parseExternalActions, externalActionView, externalActionVersion, externalActionFailure, externalSuggestion, ExternalActionError, type ExternalAction, type ExternalActionState, type ExternalActionView, type ExternalSuggestion } from './externalChat';
 export { parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, sentAnswerIds, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type ExternalReplyMode, type AutoReplyChoice, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
 export { parseSideOf, sideChatsBySource, sideChatsByAnchor, sideWindow, sideMarkLabel, sendToMainText, sideFailure, SIDE_BATCH, SIDE_FAILURE_TEXT, type SideOf, type SideFailure } from './sideChats';
 export { formatTokens, exactTokens, cacheHitPercent, parseThreadUsage, type ThreadUsage, type ThreadCache } from './threadUsage';
@@ -74,7 +75,7 @@ export { PROFILE_FILE_KINDS, PROFILE_FILE_MAX_CHARS, memoryEntries, memoryUsed, 
 export interface Interaction { id: string; kind: 'approval' | 'clarify'; thread_id: string; receipt_id: string; generation: string; prompt: string; choices: string[]; state: 'pending' | 'settled' | 'expired' }
 /** Display-only summaries from the authenticated server, never raw tool arguments/results. */
 export interface ToolCall { id: string; name: string; label: string; detail?: string; caption?: string; icon?: string }
-export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; files?: ExternalFile[]; receipt_id?: string; client_message_id?: string; model?: string }
+export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; files?: ExternalFile[]; actions?: ExternalAction[]; receipt_id?: string; client_message_id?: string; model?: string }
 /** A page the agent opened while answering ('read') or a link its reply cites ('cited'). */
 export interface MessageSource { url: string; kind: 'read' | 'cited' }
 
@@ -202,7 +203,7 @@ const validToolCalls = (value: unknown): ToolCall[] => {
 // The model that produced a final reply. A malformed value is dropped, never shown.
 const replyModel = (value: unknown): string | undefined => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,255}$/.test(value) ? value : undefined;
 const validMessage = (v: unknown): Message => {
-  const x = obj(v), role = str(x.role), files = parseExternalFiles(x.files);
+  const x = obj(v), role = str(x.role), files = parseExternalFiles(x.files), actions = parseExternalActions(x.actions);
   if (role === 'system' && x.display_kind !== 'system_notice') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'system_notice' && role !== 'system') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'final' && (role !== 'assistant' || typeof x.text !== 'string' || !x.text.trim() ||
@@ -218,6 +219,7 @@ const validMessage = (v: unknown): Message => {
     ...(x.receipt_id == null ? {} : {receipt_id:str(x.receipt_id)}),
     ...(x.client_message_id == null ? {} : {client_message_id:str(x.client_message_id)}),
     ...(files ? { files } : {}),
+    ...(actions ? { actions } : {}),
     attachments:x.attachments===undefined?[]:arr(x.attachments).map(validAttachment) };
 };
 
@@ -697,7 +699,16 @@ export class HermesClient {
     if (!thread?.external || thread.side_of || !declared || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid file download');
     await this.hiddenExternalCommand(threadId, command, requestId, 'file', signal);
   }
-  private async hiddenExternalCommand(threadId: string, text: string, requestId: string, kind: 'switch' | 'file', signal?: AbortSignal): Promise<void> {
+  /** Run a button of an external message (plugin `external_message_actions`), for example "Send to Telegram" on a suggested
+   * reply in a side chat. Only a declared command of a `ready` or `failed` action of a message in this Thread is accepted.
+   * No row is added; the bridge sets the new state on the message. A `✗` answer throws `ExternalActionError` with its text. */
+  async runExternalAction(threadId: string, command: string, requestId: string, signal?: AbortSignal): Promise<void> {
+    const declared = this.messages.get(threadId)?.some(row => row.actions?.some(action =>
+      (action.state === 'ready' || action.state === 'failed') && action.command === command));
+    if (!declared || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid message action');
+    await this.hiddenExternalCommand(threadId, command, requestId, 'action', signal);
+  }
+  private async hiddenExternalCommand(threadId: string, text: string, requestId: string, kind: 'switch' | 'file' | 'action', signal?: AbortSignal): Promise<void> {
     const sent = await this.call('POST','/v1/threads/'+idPath(threadId)+'/messages',{client_message_id:requestId,text,automated:true,hidden:true},signal);
     // Not a message of the conversation: the receipt is read here and never stored with the Session's receipts.
     let receipt = obj(sent.receipt); const id = str(receipt.id);
@@ -713,6 +724,7 @@ export class HermesClient {
     const refused = Array.isArray(receipt.replies) ? receipt.replies.find((value): value is string => typeof value === 'string' && value.trimStart().startsWith('✗')) : undefined;
     if (refused) {
       if (kind === 'file') throw new ExternalFileFetchError(refused.trimStart().slice(1).trim().slice(0, 200) || 'The file could not be downloaded. Try again.');
+      if (kind === 'action') throw new ExternalActionError(refused.trimStart().slice(1).trim().slice(0, 200) || 'That did not work. Try again.');
       throw new ProtocolError('switch refused');
     }
     if (receipt.state !== 'completed') throw new ProtocolError(kind + ' did not complete');

@@ -47,7 +47,7 @@ export function AutoReplyButton({ auto, disabled, onSwitch }: { auto: ExternalAu
  * buttons, so it lists the other modes (and, while paused, the current one first, because choosing it resumes).
  */
 function chooseMode(choices: readonly AutoReplyChoice[], paused: boolean, pick: (id: string) => void) {
-  const title = 'Auto-reply';
+  const title = 'Assist';
   if (Platform.OS === 'ios') {
     const names = choices.map(c => `${c.current ? '✓ ' : ''}${c.label}`);
     ActionSheetIOS.showActionSheetWithOptions({ title, options: [...names, 'Cancel'], cancelButtonIndex: names.length },

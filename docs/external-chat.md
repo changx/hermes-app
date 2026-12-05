@@ -1,5 +1,7 @@
 # 桥接 Session：把一个外部聊天当作 Session 使用
 
+状态：助手模式（第 9 节）是 2026-12-05 的候选，未发布。以下是 2026-11-30 的状态。
+
 状态（2026-11-30）：客户端候选，分支 `feat/tg-thread-client`，未发布。插件部分（`thread_external`，v0.2.71）和 tg-userbot v2 已在线。Jamie 的设备验收未做。
 
 ## 目的
@@ -122,6 +124,46 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 - 消息的 `attachments` 中被 `files` 项引用的附件不再单独显示，避免重复。
 - 只在桥接的主 Session 中显示按钮。side chat 复制的消息、没有 `files` 的旧消息、普通 Session 不变。
 
+### 9. 助手模式：建议回复（2026-12-04）
+
+Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力，都改为助手模式」。agent 不再自己发 Telegram 消息。判定模型决定是否准备回复；agent 在这个聊天的「自动处理」side chat 里收集资料、给出判断和建议回复。由 Jamie 发出：点按钮，或在 side chat 里说「发」，或在主 Session 自己回复（tg-userbot `docs/design.md` 10.12）。
+
+**建议卡片（side chat 中）**
+
+- 每条建议是一条外部消息：`📝 建议回复 #7 · 回复 #12（James: …）`，下面是建议的全文。
+- 消息下面有两个按钮：**Send to Telegram**（主按钮，蓝色）和 **Dismiss**。按钮来自消息的 `actions`（插件 `external_message_actions`）。客户端不写死命令。
+- 按钮的状态由桥接给出：
+
+| `state` | 显示 |
+|---|---|
+| `ready` | 按钮 |
+| `running` | 按钮变灰，带转圈 |
+| `done` | 没有按钮，显示 `note`（例如 `已发送 #45`） |
+| `failed` | 按钮可以再点，旁边是 `note`（失败原因） |
+| `hidden` | 没有按钮；有 `note` 时只显示它（例如 `已过时：有了新的建议`） |
+
+- 点一下：`POST /v1/threads/{id}/messages`，`{client_message_id, text: <command>, automated: true, hidden: true}`，和下载文件相同。插件只接受这个 Thread 中 `ready` 或 `failed` 按钮声明的命令。不在聊天中留下行，不运行 agent。
+- 点击后按钮立刻变成等待状态，直到服务器给出新状态；receipt 成功不结束等待。回复以 `✗` 开头时，按钮旁边显示原因，按钮恢复。
+- 同一条消息一次只能按一个按钮，避免 Send 和 Dismiss 同时进行。
+- 断线时按钮显示但不能点。
+- 按钮在任何 Session 中都按 `actions` 显示（建议卡片在 side chat 中，side chat 不是桥接的主 Session）。
+
+**有建议的入口（主 Session 中）**
+
+- 绑定的 `auto_reply.suggestion: {count, thread_id}`（插件 `thread_external_suggestion`）表示有建议在等。
+- 输入框旁边、助手按钮后面显示一个蓝色小按钮：`Suggested reply`，几条时是 `2 suggested replies`。点一下打开 `thread_id` 的 side chat。
+- 那个 side chat 在时间线中的标记也加上 `Suggested reply`。
+- 没有 `suggestion` 时都不显示。
+
+**助手按钮的文字**
+
+桥接给出模式时（tg-userbot 一直给出），第 7 节的按钮文字改为：`Assist: when needed`、`Assist off`、`Assist paused`；悬停说明是 `Assist is on: when needed. The agent prepares suggested replies; only you send them.`；菜单标题是 `Assist`。菜单项仍来自桥接（`Off`、`When needed`、`When mentioned`、`Every message`）。没有模式的旧桥接仍显示 `Auto-reply on/off`。
+
+**没有的部分**
+
+- 系统推送：App 还没有推送（`docs/push-notification-design.md` 只是设计）。新建议让 side chat 有未读标记，主 Session 显示入口，没有系统通知。
+- Jamie 在主 Session 或手机 Telegram 上自己回复后，桥接把未处理的建议标为过时（按钮变成 `已过时：…`）。客户端不需要做什么。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。
@@ -145,6 +187,9 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 - 消息可带 `files: [{key, name, size, mime?, command?, state, error?, attachment_id?}]`（插件 `external_message_files`）。`state` 是 `remote`、`fetching`、`failed` 或 `attached`；格式不对的项单独丢弃，不影响消息正文和其他文件。`attached` 的 `attachment_id` 指向同一消息的 `attachments`。
   - 只有桥接主 Session 用文件卡片替代相应附件；side chat、普通 Session 和没有 `files` 的消息仍走原附件呈现。客户端不解析正文中的文件标记，也不按 capability 隐藏已经给出的文件。
   - Download/Retry 只发当前消息中 `remote`/`failed` 文件声明的命令，使用隐藏的自动输入并等待 receipt，不进普通发送队列、不插入聊天行。`✗` 回复的原因显示在对应卡片；网络和协议异常只显示通用下载失败文案。服务器状态不由客户端改写。
+
+- 消息可带 `actions: [{key, label, command, style, state, note?}]`（插件 `external_message_actions`）。格式不对的项单独丢弃，最多 4 个；`key` 和 `command` 在一条消息内不重复。`HermesClient.runExternalAction` 只提交当前 Thread 中某条消息 `ready`/`failed` 按钮声明的命令，复用隐藏请求和 receipt 等待；`✗` 回复变成 `ExternalActionError`，`externalActionFailure` 只把它的文字交给 UI。
+- `auto_reply.suggestion: {count, thread_id}`：`count` 为 1–999 的整数，`thread_id` 为 Thread ID 格式；格式不对时只丢弃它。
 
 ### 与 tg-userbot 的文字约定
 
@@ -172,6 +217,9 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 - 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）、`AutoReplyButton.tsx`（自动回复按钮）。
 
 - 按需文件（桌面）：`renderer/external-message-files.tsx` 在 `shell.tsx` 原有的附件位置显示卡片，`attached` 直接复用 `AttachmentView` 的预览、打开和保存。`DesktopMessage.files` 经 `connection-service.ts` 投影；`desktop-api.ts`、`preload/index.ts`、`main/index.ts`、`connections.ts` 把 `desktop:fetch-external-file` 送到对应连接和 Thread 的 `DesktopConnectionService.fetchExternalFile`。失败只回到发起操作的卡片，不用全局错误横幅。
+- 建议卡片和入口（共享 client）：`parseExternalActions`、`externalActionView`、`externalActionVersion`、`externalActionFailure`、`externalSuggestion`（`externalChat.ts`）；`Message.actions` 经历史读取保留，`liveClient.ts` 对不变的 `actions` 复用原对象。
+- 建议卡片和入口（桌面）：`renderer/external-message-actions.tsx`（按钮，在 `shell.tsx` 的消息行中附件之后）；`desktop:run-external-action` 经 `preload/index.ts`、`main/index.ts`、`connections.ts` 到 `DesktopConnectionService.runExternalAction`；入口是 `shell.tsx` 的 `.composer-suggestion`，side chat 标记在 `side-chats.tsx` 的 `SideMark`（`suggested`）。
+- 建议卡片和入口（手机）：`ExternalMessageActions.tsx`（`App.tsx` 的 `renderAttachments` 在有 `actions` 的行加上它）、`SuggestionButton.tsx`（`ChatTimeline.tsx` 的目标行）、`MessageToolbar.tsx` 的 `SideMark`（`SideChatRow.suggested`）；`timeline.ts` 保留 `actions`，行 memo 比较 `actions`。
 - 按需文件（手机）：`ExternalMessageFiles.tsx` 显示卡片与单文件的本机等待/失败状态，`attachmentHelpers.ts` 给出文件类型文字。`App.tsx` 只在桥接主 Session 的附件位置挂载它，使用该页的 client 发隐藏命令；`attached` 复用 `Attachments.tsx` 的 `MessageAttachments` 及原有 gallery。`timeline.ts` 保留 `files`，`ChatTimeline.tsx` 的行 memo 比较包含 `files`，所以只改变文件状态也会重绘。
 
 ## 测试（本机，2026-11-30）
@@ -209,6 +257,13 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 - 手机：`apps/mobile/tests/external-files.test.mjs`，5 项（生产组件，替换原生边界）；`router-lifecycle.test.mjs` 新增 1 项（生产 `App.tsx` 用对应页的 client、失败文案、断线禁用、桥接主 Session 门控、原附件 viewer、不进入普通 outbox）。覆盖状态、立即等待、同步双击只发一次、无变化重读不恢复按钮、receipt 失败、迟到失败不覆盖 attached、多个文件独立和附件去重。
 - 全量：`npm run client:check` 189/189；`npm --prefix apps/mobile run check` 通过，手机 `npm test` 313 项中 312 通过、1 跳过、0 失败。桌面 `npm run desktop:typecheck`、`npm run desktop:build` 通过；`HERMES_TEST_CHROME=/usr/bin/google-chrome node --test --test-concurrency=2 apps/desktop/tests/*.test.mjs` 349 项中 329 通过、12 跳过、8 失败。同一环境在未改动的 `8704945` 归档副本上逐项重跑，8 项同样失败（既有 Chromium 结果截断/ENOBUFS、页面焦点和布局项），没有新增失败。`git diff --check` 通过；仓库没有单独的 lint 命令。
 - 没有做：与并行开发的插件及真实 tg-userbot/Gateway 联调，Jamie 的 Mac 和 iPhone 上的呈现、原生打开/保存验收。没有发布、安装包构建、OTA、推送、服务变更或 Mac mini 操作。
+
+### 助手模式（本机，2026-12-05；候选未发布）
+
+- 共享 client：`external-chat.test.mjs` 新增 4 项（`actions` 的容错解析、各状态的显示、`runExternalAction` 的请求和拒绝、`suggestion` 的解析和文字）；回复模式的文字改为 Assist。`npm run client:check` 194/194。
+- 桌面：`external-actions-ui.test.mjs` 2 项（生产 service + SDK；Chromium 中的生产 `DesktopShellView`）：side chat 中卡片的两个按钮、双击和另一个按钮不再发请求、receipt 成功仍等待、running/done/failed/hidden、拒绝原因、断线禁用、主 Session 的入口文字和位置、点击打开 side chat、side chat 标记、两条时的文字、没有建议时不显示。`external-auto-reply-ui.test.mjs` 的文字改为 Assist。
+- 手机：`external-actions.test.mjs` 3 项（生产组件）；`auto-reply-button.test.mjs` 文字改为 Assist；`router-lifecycle.test.mjs` 增加新组件的替身。`npm run check` 通过；`npm test` 316 项，315 通过，1 跳过。
+- 服务器一侧：tg-userbot `tests/e2e/gateway_probe.py` 在真实 Gateway（候选插件）上用配对设备的 token 按卡片的按钮：未声明的命令、主 Session 中的命令、被替换的建议都得到 403；Send 发出建议，按钮变成 `已发送 #…`；Dismiss；不留行，不运行模型。
 
 ## 发布记录
 

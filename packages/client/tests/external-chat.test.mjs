@@ -190,14 +190,14 @@ test('reply modes: kept when valid; a malformed list leaves the plain on/off swi
 test('reply modes: the switch names the mode and offers the menu', () => {
   const clock = seconds => `T${seconds}`;
   const choices = current => modes.map(m => ({ id: m.id, label: m.label, current: m.id === current }));
-  const action = 'choose how the agent replies';
-  assert.deepEqual(autoReplySwitch(modal, 100, clock), { mode: 'on', label: 'Auto-reply: when needed', status: 'Auto-reply is on: when needed.', action, next: 'off', choices: choices('decide') });
-  assert.deepEqual(autoReplySwitch({ ...modal, mode: 'all' }, 100, clock).label, 'Auto-reply: every message');
-  assert.deepEqual(autoReplySwitch({ ...modal, state: 'off', mode: 'off' }, 100, clock), { mode: 'off', label: 'Auto-reply off', status: 'Auto-reply is off. Nobody answers this chat for you.', action, next: 'on', choices: choices('off') });
-  assert.deepEqual(autoReplySwitch({ ...modal, paused_until: 1900 }, 100, clock), { mode: 'paused', label: 'Auto-reply paused', until: 'until T1900',
-    status: 'Auto-reply (when needed) is paused until T1900, because you sent a message to this chat.', action, next: 'on', endsIn: 1800, choices: choices('decide') });
-  assert.equal(autoReplySwitch({ ...modal, paused_until: 1900 }, 1900, clock).label, 'Auto-reply: when needed', 'the pause ends at its time');
-  assert.deepEqual(externalMark({ ...binding, auto_reply: modal }, 100, clock), { label: 'Telegram chat, auto-reply: when needed', mode: 'on' });
+  const action = 'choose when the agent prepares replies';
+  assert.deepEqual(autoReplySwitch(modal, 100, clock), { mode: 'on', label: 'Assist: when needed', status: 'Assist is on: when needed. The agent prepares suggested replies; only you send them.', action, next: 'off', choices: choices('decide') });
+  assert.deepEqual(autoReplySwitch({ ...modal, mode: 'all' }, 100, clock).label, 'Assist: every message');
+  assert.deepEqual(autoReplySwitch({ ...modal, state: 'off', mode: 'off' }, 100, clock), { mode: 'off', label: 'Assist off', status: 'Assist is off. The agent prepares no replies for this chat.', action, next: 'on', choices: choices('off') });
+  assert.deepEqual(autoReplySwitch({ ...modal, paused_until: 1900 }, 100, clock), { mode: 'paused', label: 'Assist paused', until: 'until T1900',
+    status: 'Assist (when needed) is paused until T1900, because you sent a message to this chat.', action, next: 'on', endsIn: 1800, choices: choices('decide') });
+  assert.equal(autoReplySwitch({ ...modal, paused_until: 1900 }, 1900, clock).label, 'Assist: when needed', 'the pause ends at its time');
+  assert.deepEqual(externalMark({ ...binding, auto_reply: modal }, 100, clock), { label: 'Telegram chat, assist: when needed', mode: 'on' });
 });
 
 test('list mark: the chat, and the auto-reply state when the bridge reports it', () => {
@@ -360,4 +360,81 @@ test('lines of other messages in the same row stay; an echo with only its files 
   // An older row with the same number above the input is never touched.
   const older = [chat(1, '#70 → Jacob: old'), user(2, 'new'), direct(3, '✓ 已发送 #70')];
   assert.equal(mergeSentRows(older).rows[0], older[0]);
+});
+
+// Assist mode (tg-userbot docs/design.md §10.12; plugin `external_message_actions`, `thread_external_suggestion`).
+import { parseExternalActions, externalActionView, externalActionVersion, externalActionFailure, externalSuggestion, ExternalActionError } from '../dist/index.js';
+const send = { key: 'send', label: 'Send to Telegram', command: '/tg-draft send 7', style: 'primary', state: 'ready' };
+const drop = { key: 'drop', label: 'Dismiss', command: '/tg-draft drop 7', style: 'default', state: 'ready' };
+
+test('actions: tolerant validation keeps good buttons in order and drops bad ones one by one', () => {
+  assert.deepEqual(parseExternalActions([{ ...send, extra: 1 }, null, { ...drop, style: undefined }]), [send, drop]);
+  assert.deepEqual(parseExternalActions([send, { ...drop, key: 'send' }, { ...drop, command: '/tg-draft send 7' }]), [send], 'keys and commands are unique');
+  for (const bad of [{ ...send, key: 'bad key' }, { ...send, label: '' }, { ...send, label: ' Send' }, { ...send, label: 'x'.repeat(41) }, { ...send, label: 'a\nb' },
+    { ...send, command: 'tg-draft send 7' }, { ...send, command: '/tg-draft send 7\n/model x' }, { ...send, style: 'danger' }, { ...send, state: 'gone' },
+    { ...send, note: '' }, { ...send, note: 'x'.repeat(201) }, { ...send, note: 'a\u0007b' }])
+    assert.equal(parseExternalActions([bad]), undefined, JSON.stringify(bad));
+  for (const bad of [undefined, null, {}, 'actions', []]) assert.equal(parseExternalActions(bad), undefined);
+  assert.equal(parseExternalActions(Array.from({ length: 6 }, (_, i) => ({ ...send, key: `k${i}`, command: `/tg-draft send ${i}` }))).length, 4);
+  assert.equal(parseExternalActions([{ ...send, state: 'done', note: '已发送 #45\nok' }])[0].note, '已发送 #45\nok');
+});
+
+test('actions: what each state shows; the device wait and error never outlive a server change', () => {
+  assert.deepEqual(externalActionView(send), { kind: 'button', busy: false, failed: false });
+  assert.deepEqual(externalActionView(send, true), { kind: 'button', busy: true, failed: false });
+  assert.deepEqual(externalActionView({ ...send, state: 'running' }), { kind: 'button', busy: true, failed: false });
+  assert.deepEqual(externalActionView({ ...send, state: 'done', note: '已发送 #45' }), { kind: 'note', busy: false, failed: false, note: '已发送 #45' });
+  assert.deepEqual(externalActionView({ ...send, state: 'done' }), { kind: 'none', busy: false, failed: false });
+  assert.deepEqual(externalActionView({ ...send, state: 'failed', note: '发送失败：FloodWait' }), { kind: 'button', busy: false, failed: true, note: '发送失败：FloodWait' });
+  assert.deepEqual(externalActionView(send, false, 'The chat is gone'), { kind: 'button', busy: false, failed: true, note: 'The chat is gone' });
+  assert.deepEqual(externalActionView({ ...send, state: 'hidden', note: '已过时：有了新的建议' }), { kind: 'note', busy: false, failed: false, note: '已过时：有了新的建议' });
+  assert.deepEqual(externalActionView({ ...drop, state: 'hidden' }), { kind: 'none', busy: false, failed: false });
+  assert.deepEqual(externalActionView({ ...send, state: 'done', note: 'x' }, true, 'late'), { kind: 'note', busy: false, failed: false, note: 'x' }, 'a finished action ignores a late local state');
+  assert.equal(externalActionVersion(send), externalActionVersion({ ...send, label: 'Send' }));
+  assert.notEqual(externalActionVersion(send), externalActionVersion({ ...send, state: 'running' }));
+  assert.equal(externalActionFailure(new ExternalActionError('建议 #7 已过时')), '建议 #7 已过时');
+  assert.equal(externalActionFailure(new Error('socket hang up')), 'That did not work. Try again.');
+});
+
+test('actions: history keeps them; runExternalAction submits a declared ready/failed command hidden and reads the answer', async () => {
+  let state = 'running', polls = 1, replies = ['✓ 已发送 #45'];
+  const requests = [];
+  const sdk = new HermesClient({ token: () => 't', socket: { connect: async () => { throw Error('no socket'); } }, http: { request: async (method, path, _token, body) => {
+    requests.push([method, path, body]);
+    if (method === 'POST') return { status: 202, body: { receipt: { id: 'rc_act', state: 'queued' } } };
+    return { status: 200, body: { receipt: { id: 'rc_act', state: polls-- > 0 ? state : 'completed', replies } } };
+  } } });
+  const side = { id: 'th_side1', project_id: 'p', title: '自动处理 · James', archived: false, side_of: { thread_id: 'th_tg0001', anchor_ref_seq: 3 } };
+  sdk.threads.set(side.id, side);
+  const card = { id: 'm', ref_seq: 9, role: 'assistant', text: '📝 建议回复 #7\n好的', actions: [send, drop] };
+  sdk.messages.set(side.id, [card]);
+  await sdk.runExternalAction(side.id, '/tg-draft send 7', 'act_1');
+  assert.deepEqual(requests, [['POST', '/v1/threads/th_side1/messages', { client_message_id: 'act_1', text: '/tg-draft send 7', automated: true, hidden: true }],
+    ['GET', '/v1/receipts/rc_act', undefined], ['GET', '/v1/receipts/rc_act', undefined]]);
+  assert.equal(sdk.messages.get(side.id)[0], card, 'the client never changes the action state itself');
+  replies = ['✗ 发送失败：ValueError: 建议 #7 已过时']; polls = 0;
+  await assert.rejects(sdk.runExternalAction(side.id, '/tg-draft send 7', 'act_2'), error => error instanceof ExternalActionError && error.message === '发送失败：ValueError: 建议 #7 已过时');
+  card.actions = [{ ...send, state: 'failed', note: 'x' }, drop]; replies = [];
+  await sdk.runExternalAction(side.id, '/tg-draft send 7', 'act_3');
+  const before = requests.length;
+  for (const [id, command, request, actions] of [[side.id, '/tg-draft send 8', 'act_4', [send]], ['th_other', '/tg-draft send 7', 'act_4', [send]], [side.id, '/tg-draft send 7', 'bad id', [send]],
+    [side.id, '/tg-draft send 7', 'act_4', [{ ...send, state: 'running' }]], [side.id, '/tg-draft send 7', 'act_4', [{ ...send, state: 'done' }]], [side.id, '/tg-draft send 7', 'act_4', [{ ...send, state: 'hidden' }]]]) {
+    card.actions = actions;
+    await assert.rejects(sdk.runExternalAction(id, command, request), /invalid message action/);
+  }
+  assert.equal(requests.length, before, 'nothing undeclared or not runnable is sent');
+});
+
+test('suggestion entry: parsed from auto_reply, dropped when malformed, labelled by count', () => {
+  const auto = { state: 'on', on_command: '/tg-reply on', off_command: '/tg-reply off' };
+  const external = parseThreadExternal({ ...binding, auto_reply: { ...auto, suggestion: { count: 1, thread_id: 'th_side1' } } });
+  assert.deepEqual(external.auto_reply.suggestion, { count: 1, thread_id: 'th_side1' });
+  assert.deepEqual(externalSuggestion(external), { threadId: 'th_side1', count: 1, label: 'Suggested reply' });
+  assert.equal(externalSuggestion(parseThreadExternal({ ...binding, auto_reply: { ...auto, suggestion: { count: 3, thread_id: 'th_side1' } } })).label, '3 suggested replies');
+  for (const bad of [null, 1, { count: 0, thread_id: 'th_x' }, { count: 1.5, thread_id: 'th_x' }, { count: 1000, thread_id: 'th_x' }, { count: 1, thread_id: '../x' }, { count: 1 }]) {
+    const value = parseThreadExternal({ ...binding, auto_reply: { ...auto, suggestion: bad } });
+    assert.equal(value.auto_reply.suggestion, undefined, JSON.stringify(bad)); assert.equal(value.auto_reply.state, 'on', 'the switch stays');
+    assert.equal(externalSuggestion(value), undefined);
+  }
+  assert.equal(externalSuggestion(undefined), undefined); assert.equal(externalSuggestion(binding), undefined);
 });

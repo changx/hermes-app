@@ -18,6 +18,7 @@ import { ComposerCard, ComposerSendButton } from './ComposerCard';
 import { ExternalMark } from './ExternalMark';
 import type { ExternalAutoReply, ExternalTarget } from '../../../packages/client/src/externalChat';
 import { AutoReplyButton } from './AutoReplyButton';
+import { SuggestionButton } from './SuggestionButton';
 import { reuseWorkViews, workGroups, workIsExpanded, type WorkChoice, type WorkGroupView } from '../../../packages/client/src/workPresentation';
 import { hasRunningReceipt } from './receiptState';
 import { chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from '../../../packages/client/src/chatPresentation';
@@ -81,7 +82,7 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
       : <View testID="user-message-cancel-slot" pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.inlineCancel, styles.cancelSlot]}><Text style={styles.cancelText}>Cancel</Text></View>}{!!row.text && !failedId && <MessageCopyButton text={row.text} />}{row.sentId !== undefined && <Text testID="user-message-sent" accessibilityLabel={`Sent as message ${row.sentId}`} style={styles.sentMark}>#{row.sentId}</Text>}<MessageTime seconds={row.timestamp} clockOnly /></View>}
   </View>;
   return <>{work?.key === row.key && <View style={styles.workHeading}><Pressable accessibilityRole="button" accessibilityLabel={work.label} accessibilityState={{ expanded: workExpanded }} onPress={() => onWorkToggle?.(work, !workExpanded)} style={styles.workToggle}><Text style={styles.workLabel}>{work.label}</Text><WorkChevron expanded={workExpanded} /></Pressable></View>}{own ? <View style={styles.userMessageRow}>{!!row.sender && <Text testID="user-message-sender" style={styles.senderLabel}>{row.sender}</Text>}{content}</View> : content}</>;
-}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sentId === next.row.sentId && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments && prev.row.files === next.row.files);
+}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sentId === next.row.sentId && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments && prev.row.files === next.row.files && prev.row.actions === next.row.actions);
 
 export interface ChatTimelineHandle { followLatest(animate?: boolean): void; pasteText(text: string): void; /** Put the cursor in the message field (after a Reply). */ focusComposer(): void }
 type ScrollTarget = { scrollToEnd(options: { animated: boolean }): void; scrollTo(options: { y: number; animated: boolean }): void };
@@ -133,6 +134,9 @@ interface Props {
   autoReplyDisabled?: boolean;
   /** `true`/`false` = on/off; a string = a reply mode id (docs/external-chat.md). */
   onAutoReply?(choice: boolean | string): Promise<void>;
+  /** Assist mode: suggested replies wait in a side chat; the entry beside the switch opens it. */
+  suggestion?: Readonly<{ label: string; threadId: string }>;
+  onSuggestion?(threadId: string): void;
 }
 /** The input keeps one tree position; the accessory places it in a ComposerCard. */
 export type ComposerParts = { input: React.ReactNode; send: React.ReactNode; expanded: boolean; onPressField: () => void };
@@ -518,6 +522,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
           <Text numberOfLines={1} style={styles.targetName}>{props.composerTarget.label}</Text>
           <Text numberOfLines={1} style={styles.targetAccount}>{props.composerTarget.sender}</Text>
         </View>
+        {!!props.suggestion && !!props.onSuggestion && <SuggestionButton label={props.suggestion.label} onOpen={() => props.onSuggestion!(props.suggestion!.threadId)} />}
         {!!props.autoReply && !!props.onAutoReply && <AutoReplyButton auto={props.autoReply} disabled={props.autoReplyDisabled} onSwitch={props.onAutoReply} />}
       </View>}
       {props.composerAccessory ? props.composerAccessory(composerParts, setComposerHeight)

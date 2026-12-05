@@ -27,13 +27,14 @@ export function openSideChats(sides: readonly DesktopThread[], event: MouseEvent
 export const SideIcon = () => <MessageIcon name="side" />;
 
 /** The mark under an anchor message: not a message, never in history, search or export. */
-export function SideMark({ sides }: { sides: readonly DesktopThread[] }) {
+export function SideMark({ sides, suggested }: { sides: readonly DesktopThread[]; /** A side chat that holds a suggested reply. */ suggested?: string }) {
   const running = sides.some(thread => thread.running), unread = sides.some(thread => thread.completedUnread);
-  const states = [running && 'running', unread && 'unread result'].filter(Boolean).join(', ');
+  const suggestion = suggested !== undefined && sides.some(thread => thread.id === suggested);
+  const states = [suggestion && 'suggested reply waiting', running && 'running', unread && 'unread result'].filter(Boolean).join(', ');
   return <div className="side-mark-row">
     <button type="button" className="side-mark" aria-haspopup={sides.length > 1 ? 'menu' : undefined}
       aria-label={`${sideMarkLabel(sides.length)}${states ? `, ${states}` : ''}`} onClick={event => openSideChats(sides, event)}>
-      <SideIcon /><span>{sideMarkLabel(sides.length)}</span>
+      <SideIcon /><span>{sideMarkLabel(sides.length)}</span>{suggestion && <span className="side-mark-suggestion">Suggested reply</span>}
       {running && <span className="side-mark-dot side-mark-running" aria-hidden="true" />}
       {unread && <span className="side-mark-dot side-mark-unread" aria-hidden="true" />}
     </button>

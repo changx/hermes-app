@@ -154,17 +154,17 @@ test('Chromium: with reply modes the switch names the mode, and a press opens th
     assert.ok(raw, 'no results');
     const r = JSON.parse(raw.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
     assert.equal(r.error, undefined, r.error);
-    const hint = 'Auto-reply is on: when needed. Click to choose how the agent replies.';
-    assert.deepEqual(r.decide, { mode: 'on', label: 'Auto-reply: when needed', popup: 'menu', pressed: null, hint, disabled: false });
+    const hint = 'Assist is on: when needed. The agent prepares suggested replies; only you send them. Click to choose when the agent prepares replies.';
+    assert.deepEqual(r.decide, { mode: 'on', label: 'Assist: when needed', popup: 'menu', pressed: null, hint, disabled: false });
     // The menu lists the bridge's modes with a check mark on the current one; the choice asks for that mode.
     assert.deepEqual(r.callsAll, [['menu', [{ id: 'reply-mode-0', label: 'Off', checked: false }, { id: 'reply-mode-1', label: 'When needed', checked: true },
       { id: 'reply-mode-2', label: 'When mentioned', checked: false }, { id: 'reply-mode-3', label: 'Every message', checked: false }]], ['switch', 'all']]);
     assert.equal(r.afterChoice.disabled, true, 'the button waits for the new state');
-    assert.equal(r.all.label, 'Auto-reply: every message');
+    assert.equal(r.all.label, 'Assist: every message');
     // A closed menu asks for nothing.
     assert.equal(r.callsNone.length, 1); assert.equal(r.callsNone[0][0], 'menu'); assert.equal(r.dismissed.disabled, false);
-    assert.deepEqual(r.off, { mode: 'off', label: 'Auto-reply off', popup: 'menu', pressed: null, hint: 'Auto-reply is off. Nobody answers this chat for you. Click to choose how the agent replies.', disabled: false });
-    assert.equal(r.paused.mode, 'paused'); assert.equal(r.paused.label, 'Auto-reply paused');
+    assert.deepEqual(r.off, { mode: 'off', label: 'Assist off', popup: 'menu', pressed: null, hint: 'Assist is off. The agent prepares no replies for this chat. Click to choose when the agent prepares replies.', disabled: false });
+    assert.equal(r.paused.mode, 'paused'); assert.equal(r.paused.label, 'Assist paused');
     // Paused: choosing the current mode asks for it again (which ends the pause).
     assert.deepEqual(r.callsResume.at(-1), ['switch', 'decide']);
   } finally { await rm(folder, { recursive: true, force: true }); }

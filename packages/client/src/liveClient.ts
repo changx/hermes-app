@@ -111,7 +111,8 @@ export class LiveSessionClient extends HermesClient {
           const tools=JSON.stringify(old.tool_calls)===JSON.stringify(row.tool_calls)?old.tool_calls:row.tool_calls;
           const attachments=JSON.stringify(old.attachments)===JSON.stringify(row.attachments)?old.attachments:row.attachments;
           const files=JSON.stringify(old.files)===JSON.stringify(row.files)?old.files:row.files;
-          if(tools!==row.tool_calls||attachments!==row.attachments||files!==row.files){altered=true;return {...row,tool_calls:tools,attachments,files}}
+          const actions=JSON.stringify(old.actions)===JSON.stringify(row.actions)?old.actions:row.actions;
+          if(tools!==row.tool_calls||attachments!==row.attachments||files!==row.files||actions!==row.actions){altered=true;return {...row,tool_calls:tools,attachments,files,actions}}
           return row;
         });
         if(stable.length===this.publishedMessages.length&&stable.every((row,index)=>row===this.publishedMessages[index]))

@@ -99,10 +99,10 @@ test('reply modes: the button names the mode and a press opens the menu; the cho
   await act(async () => { root = create(el(auto('on', { mode: 'decide', modes }))); });
   try {
     const view = read(root);
-    assert.deepEqual([view.text, view.label, view.hint, view.role, view.state.checked], ['Auto-reply: when needed', 'Auto-reply: when needed', 'Tap to choose how the agent replies.', 'button', undefined]);
+    assert.deepEqual([view.text, view.label, view.hint, view.role, view.state.checked], ['Assist: when needed', 'Assist: when needed', 'Tap to choose when the agent prepares replies.', 'button', undefined]);
     await act(async () => view.press());
     const [sheet] = globalThis.__menus;
-    assert.deepEqual(sheet.options, { title: 'Auto-reply', options: ['Off', '✓ When needed', 'When mentioned', 'Every message', 'Cancel'], cancelButtonIndex: 4 });
+    assert.deepEqual(sheet.options, { title: 'Assist', options: ['Off', '✓ When needed', 'When mentioned', 'Every message', 'Cancel'], cancelButtonIndex: 4 });
     assert.deepEqual(asked, [], 'nothing is asked before a choice');
     await act(async () => sheet.done(4));
     assert.deepEqual(asked, [], 'Cancel asks nothing');
@@ -111,7 +111,7 @@ test('reply modes: the button names the mode and a press opens the menu; the cho
     assert.deepEqual(asked, ['all']);
     assert.equal(read(root).disabled, true, 'the button waits for the new state');
     await act(async () => root.update(el(auto('on', { mode: 'all', modes }))));
-    assert.equal(read(root).text, 'Auto-reply: every message');
+    assert.equal(read(root).text, 'Assist: every message');
     // Android: an alert holds three buttons, so it lists the other modes; while paused the current mode comes first.
     globalThis.__os = 'android';
     await act(async () => read(root).press());

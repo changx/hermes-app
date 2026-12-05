@@ -1,6 +1,6 @@
 import { userMessageText } from '../../../../packages/client/src/userMessage';
 import { DEVICE_NOT_BOUND_MESSAGE, isDeviceNotBoundError } from '../../../../packages/client/src/sendErrors';
-import { externalFileFailure } from '@hermes-app/client';
+import { externalActionFailure, externalFileFailure } from '@hermes-app/client';
 import { randomBytes, randomUUID } from "node:crypto";
 import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput } from '../shared/attachment-input';
 import { open, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
@@ -345,7 +345,7 @@ export class DesktopConnectionService {
       : [];
     const durableClientIds = new Set(durable.flatMap(({ client_message_id }) => client_message_id ? [client_message_id] : []));
     const messages: Array<DesktopSnapshot["messages"][number]> = durable.map((raw) => {
-      const { id, ref_seq, role, sender, display_kind, notice_kind, model, created_at, client_message_id, receipt_id, tool_calls = [], attachments = [], files } = raw;
+      const { id, ref_seq, role, sender, display_kind, notice_kind, model, created_at, client_message_id, receipt_id, tool_calls = [], attachments = [], files, actions } = raw;
       const receipt = receipt_id ? this.client?.receipts.get(receipt_id) : client_message_id ? receiptByClient.get(client_message_id) : undefined;
       // The client keeps unchanged rows and receipts as the same objects. Reusing their projection keeps
       // the row identical, so each tab's snapshot delta skips it without serializing it.
@@ -367,6 +367,7 @@ export class DesktopConnectionService {
         toolCalls: tool_calls.map(({ id: toolId, name, label, detail, caption, icon }) => ({ id: toolId, name, label, ...(detail ? { detail } : {}), ...(caption ? { caption } : {}), ...(icon ? { icon } : {}) })),
         attachments: attachments.map((attachment) => this.projectAttachment(attachment)),
         ...(files ? { files } : {}),
+        ...(actions ? { actions } : {}),
       };
       this.projectedMessages.set(raw, { receipt, message });
       return message;
@@ -1438,6 +1439,13 @@ export class DesktopConnectionService {
     if (!threadId) return 'This conversation is unavailable.';
     try { await this.requireClient().fetchExternalFile(threadId, command, `file_${randomUUID()}`); }
     catch (error) { return externalFileFailure(error); }
+  }
+
+  /** A button of an external message. The reason is returned to that button only; transport diagnostics never reach the UI. */
+  async runExternalAction(command: string, threadId = this.selectedThreadId): Promise<string | undefined> {
+    if (!threadId) return 'This conversation is unavailable.';
+    try { await this.requireClient().runExternalAction(threadId, command, `act_${randomUUID()}`); }
+    catch (error) { return externalActionFailure(error); }
   }
 
   async cancelQueued(receiptId: string, threadId = this.selectedThreadId): Promise<void> {

@@ -178,6 +178,7 @@ async function harness({ multiple = false, list = false, strict = false, product
     './pageUpdates': pageUpdatesModule,
     './receiptHydration': { VisibleReceiptHydrator: class { cancel() {} update() {} } },
     './ExternalMessageFiles': { ExternalMessageFiles: 'ExternalMessageFiles' },
+    './ExternalMessageActions': { ExternalMessageActions: 'ExternalMessageActions' },
     './Attachments': { AttachmentComposer: 'AttachmentComposer', MessageAttachments: 'MessageAttachments', releaseComposerDraft() {} },
     './attachmentFiles': { AttachmentFiles: class { dispose() {} } },
     './TypingIndicator': { isAgentTyping: () => agentTyping.value, TypingIndicator: 'TypingIndicator' },
