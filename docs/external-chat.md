@@ -293,3 +293,18 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
   - 插件：`current` 指回 `releases/0.2.74` 并重启 Gateway。已下载的文件留在 `attachments`；卡片不再显示，tg-userbot 改为每个下载的文件新加一行。
   - tg-userbot：`git checkout -B master 6937011`，重启两个 daemon 和 Gateway。
 - **没有做：** Gateway 重启（Jamie 执行）；重启后真实账号上的卡片和下载；Jamie 的 Mac 和 iPhone 上的实际外观。
+
+### 2026-12-04 从 App 发出的回显全部不显示（Jamie「合并发布」）
+
+- **规则：** Jamie「从 hermes-app 发送的可以和文本一样不回显。不是从 hermes app 发送的完整回显，包括文本」。一次发送有几条 Telegram 消息时，tg-userbot 的回复列出全部编号；客户端隐藏这些编号的全部回显，带附件或文件的回显也隐藏。
+- **tg-userbot：** `master` `84aeb3c`（tg_bridge 插件 0.7.1），Gateway 重启后生效；daemon 不变，不需要重启。
+- **提交：** `2919316`（客户端与文档，PR #11）、`9b9ddf6`（版本）。`main` 和 tag `v0.1.157` 在 `9b9ddf6`；回滚分支 `rollback/sent-ids-before-5063c1b`。
+- **测试：** client 190/190（修改前 189/189）；手机 external-chat、router-lifecycle、session-entry-composer 与 `main` 相同全部通过；client `tsc` 通过；tg-userbot 183 项、真实 Gateway E2E 2/2。
+- **桌面：** v0.1.157 在 Mac mini 构建：349 项，277 通过，0 失败，72 跳过；`npm audit` 0。签名 `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `5941d9ca-d193-4931-9e68-6ea0f1e25bc4` `"status":"Accepted"`；`The staple and validate action worked!`；`source=Notarized Developer ID`。9 个 App code SHA-256 与本机 `9b9ddf6` 构建一致；下载的 DMG `sha256sum -c` OK。更新 zip sha256 `42bbc7a9…`；删除了 v0.1.154 的 zip。
+- **Expo：** 合并前停止，`9b9ddf6` 时启动（PID 34996 → 1061172）。
+- **iOS：** 签名更新 `be9d9298-eeee-4b29-835a-92c2d2326261`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`，提交 `9b9ddf6`，bundle 13,963,306 字节。没有新的 TestFlight build。
+- **回滚：**
+  - 桌面：发布更高版本（客户端不降级）。
+  - iOS：`publish.mjs rollback --platform ios --runtime b32a4b59… --to 4e257671-b9b0-415c-a4ee-496650501195`。
+  - tg-userbot：`git revert 84aeb3c` 并重启 Gateway；旧回复只有最后一个编号，新客户端照常解析。
+- **没有做：** Gateway 重启（Jamie 执行）；Jamie 的 Mac 和 iPhone 上的实际外观。
