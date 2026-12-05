@@ -57,9 +57,10 @@ Jamie 在 2026-11-30 确认做四项：
 
 以前发一条消息显示三行：输入、`✓ 已发送 #39`、回显的 `#39 → Jacob: …`。现在只显示输入这一行，时间旁边有 `#39`。
 
+- 带附件的发送也一样（2026-12-04，Jamie：「从 hermes-app 发送的可以和文本一样不回显。不是从 hermes app 发送的完整回显，包括文本」）。一次发送变成几条 Telegram 消息时，回复列出全部编号（`✓ 已发送 2 个文件 #122 #123`）。这些编号的回显都不显示，带附件或文件卡片的回显也不显示。输入行显示文字和上传的附件，时间旁边是第一个编号。
 - 发送失败的回复（`✗ …`）照常显示。
-- 从别处发出的消息（手机上的 Telegram、agent 在 side session 中发的）没有输入行，仍显示为 `#41 → Jacob: …`。
-- 同一行里其他人的消息保留，只去掉自己那条回显。
+- 从别处发出的消息（手机上的 Telegram、agent 在 side session 中发的）没有输入行，完整显示为 `#41 → Jacob: …`，包括文字和附件。
+- 同一行里其他人的消息保留，只去掉自己那条回显。这样的一行里，附件不按消息区分，所以都保留。
 - 没有显示的行仍在服务器的历史和 agent 的上下文中。未读结果、搜索结果和 side chat 标记指向这些行时，客户端用对应的输入行代替。
 
 ### 5. 同时改动
@@ -153,7 +154,7 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
 |---|---|
 | 聊天消息 | `#<id> ← <发送者>[ ↩#<id>]: <文字>`，`→` 是本账号发出；多行消息的后续行没有行首 |
 | 编辑、删除 | `#<id> ✎ <发送者>: <文字>`、`#<id> 🗑 deleted` |
-| 发送成功的回复 | 一行，以 `✓` 开头，以 `#<id>` 结尾 |
+| 发送成功的回复 | 一行，以 `✓` 开头，以 `#<id>` 结尾；一次发送有几条消息时，结尾是全部编号 `#<id> #<id> …`（旧客户端只读最后一个） |
 | 文件标记（模型看到的文字） | `[<kind>: <文件名> · <大小>]`；客户端不解析它，按钮只看消息的 `files` 字段 |
 | 回复一条消息 | 输入以 `#<id> ` 开头 |
 
@@ -164,7 +165,8 @@ Jamie 的要求：「在附件的位置留一个下载按钮，我决定是不�
   - `externalLines`、`replyTargets`、`replyDraft`：聊天消息行和回复前缀。
   - `parseAutoReply`、`autoReplySwitch`、`externalMark`：自动回复状态、按钮的文字（开、关、暂停，暂停何时结束）和列表标记的文字。`HermesClient.switchAutoReply`（`index.ts`）发出切换。
   - `ExternalFile`、`parseExternalFiles`：可选文件元数据的类型与容错解析；`externalFileCard`、`externalFileSize`、`externalFileVersion`：卡片文字、大小和本机等待状态的依据；`attachmentsWithoutFiles`：隐藏已在文件位置显示的附件。`HermesClient.fetchExternalFile`（`index.ts`）校验当前 Thread 和声明的命令，复用自动回复开关的隐藏请求及 receipt 等待；`externalFileFailure` 只把桥接明确回复的失败原因交给 UI。
-  - `Message.files`（`index.ts`）经历史读取保留；`liveClient.ts` 对不变的 `files` 复用原对象，对只改变文件状态的历史行发布新对象；`mergeSentRows` 不吞掉仍有文件的回显行。
+  - `Message.files`（`index.ts`）经历史读取保留；`liveClient.ts` 对不变的 `files` 复用原对象，对只改变文件状态的历史行发布新对象；`mergeSentRows` 去掉只剩本次发送回显的整行，附件和文件也一起去掉（输入行已显示上传的附件）。
+  - `sentAnswerIds`（`sentAnswerId` 取最后一个）：回复里的全部编号。
   - `mergeSentRows`：合并规则。一条成功回复属于它上方最早的、还没有回复的输入，中间只能有输入和命令回复。还没有被服务器接受的输入不参与。返回 `alias`（没显示的行 → 代替它的行）和 `merged`。
 - 桌面：`shell.tsx`（时间线用合并后的行，`shownRef` 处理未读和定位；输入框目标；`#39` 标记）、`message-toolbar.tsx`（`ReplyButton`）、`reply-request.ts`（同一页面内 toolbar 到输入框）、`navigation-panel.tsx`（行标记，用 `external-mark.tsx` 的 `ExternalThreadMark`）。`DesktopThread.external` 由 `connection-service.ts` 给出。自动回复按钮在 `shell.tsx` 的 `.composer-auto`，经 `desktop:switch-auto-reply` 到 `ConnectionService.switchAutoReply`。
 - 手机：`App.tsx`（合并、目标、`reply` 动作，桥接时不提供 `retry`）、`ChatTimeline.tsx`（目标行、占位文字、`#39`、`focusComposer`）、`MessageToolbar.tsx`（Reply）、`ExternalMark.tsx`、`composerFill.ts`（`changeComposer`）、`recentRows.ts`（`external`）、`AutoReplyButton.tsx`（自动回复按钮）。

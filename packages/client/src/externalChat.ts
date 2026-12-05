@@ -260,10 +260,15 @@ export function replyDraft(draft: string, id: number): string {
   return `#${id} ${draft.replace(/^\s*#\d+(?:[ \t]+|$)/, '')}`;
 }
 
-/** The message id in the bridge's answer to a sent input ("✓ … #39"). */
+/** The message ids in the bridge's answer to a sent input ("✓ … #39", or "✓ … #39 #40" when the send made several messages). */
+export function sentAnswerIds(text: string): number[] | undefined {
+  const match = /^✓[^\n]*?((?:#\d{1,15}[ \t]*)+)$/u.exec(text.trim());
+  return match ? match[1].trim().split(/[ \t]+/).map(id => Number(id.slice(1))) : undefined;
+}
+
+/** The last message id in the bridge's answer to a sent input ("✓ … #39"). */
 export function sentAnswerId(text: string): number | undefined {
-  const match = /^✓[^\n]*#(\d{1,15})\s*$/u.exec(text.trim());
-  return match ? Number(match[1]) : undefined;
+  return sentAnswerIds(text)?.at(-1);
 }
 
 type Row = Readonly<{ role: string; text: string; displayKind?: string; refSeq?: number; attachments?: readonly unknown[]; files?: readonly ExternalFile[] }>;
@@ -290,7 +295,8 @@ function reuse<T extends object>(source: T, signature: string, make: () => T): T
 /**
  * A sent input shows as one row. In a bridged Thread a sent input gives three rows: the input,
  * the bridge's answer ("✓ … #39") and the chat line that comes back ("#39 → Me: text").
- * The input row stays and gets `sentId`; the answer and the returned line are not shown.
+ * The input row stays and gets `sentId` (the first id when the send made several messages); the answer
+ * and the returned lines of every listed id are not shown, also when they carry attachments or files.
  *
  * Rules: an answer belongs to the oldest input above it that has no answer yet, with only inputs
  * and answers between them. A failed send ("✗ …") keeps its own row. Lines of other messages in
@@ -304,8 +310,10 @@ export function mergeSentRows<T extends Row>(rows: readonly T[]): MergedRows<T> 
     if (row.refSeq === undefined) return; // Not on the server yet: it has no place among the answers.
     if (row.role === 'user') { waiting.push(index); return; }
     if (row.role === 'assistant' && row.displayKind === 'direct') {
-      const input = waiting.shift(), id = sentAnswerId(row.text);
-      if (input !== undefined && id !== undefined && !owner.has(id)) { sent.set(input, id); owner.set(id, input); hidden.set(index, input); }
+      const input = waiting.shift(), ids = sentAnswerIds(row.text);
+      if (input !== undefined && ids && !ids.some(id => owner.has(id))) {
+        sent.set(input, ids[0]); for (const id of ids) owner.set(id, input); hidden.set(index, input);
+      }
       return;
     }
     waiting = [];
@@ -327,7 +335,8 @@ export function mergeSentRows<T extends Row>(rows: readonly T[]): MergedRows<T> 
     const parts = segments(row.text), kept = parts.filter(part => !(part.line?.kind === 'out' && (owner.get(part.line.id) ?? index) < index));
     if (kept.length === parts.length) { result.push(row); return; }
     const text = kept.flatMap(part => part.raw).join('\n').replace(/\s+$/, '');
-    if (!text.trim() && !row.attachments?.length && !row.files?.length && row.refSeq !== undefined) { stand(row, owner.get(parts.find(part => !kept.includes(part))!.line!.id)!); return; }
+    // A row made only of this input's echo goes, with its attachments and files: the input row shows them (2026-12-04).
+    if (!text.trim() && row.refSeq !== undefined) { stand(row, owner.get(parts.find(part => !kept.includes(part))!.line!.id)!); return; }
     result.push(reuse(row, `text:${text}`, () => ({ ...row, text })));
   });
   return { rows: result, alias, merged };

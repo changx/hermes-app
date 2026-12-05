@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, mergeSentRows } from '../dist/index.js';
+import { HermesClient, ProtocolError, parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, sentAnswerIds, mergeSentRows } from '../dist/index.js';
 const bundle = await build({ entryPoints: [new URL('../src/liveProtocol.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
 const { parseCatalogue } = module.exports;
@@ -104,12 +104,12 @@ test('files: unknown commands, missing declarations, wrong Threads, normal/side 
   assert.deepEqual(requests, []);
 });
 
-test('files: a merged echo with no remaining text retains its original file position', () => {
-  const rows = [{ role: 'user', text: 'mine', refSeq: 1 }, { role: 'assistant', displayKind: 'direct', text: '✓ Sent #41', refSeq: 2 },
+test('files: the echo of an App send goes with its files; the input row shows the upload', () => {
+  const rows = [{ role: 'user', text: 'mine', refSeq: 1, attachments: [{ id: 'upload' }] }, { role: 'assistant', displayKind: 'direct', text: '✓ Sent #41', refSeq: 2 },
     { role: 'assistant', displayKind: 'final', text: '#41 → Jacob: mine', refSeq: 3, files: [remoteFile] }];
   const result = mergeSentRows(rows);
-  assert.equal(result.rows.length, 2);
-  assert.equal(result.rows[1].text, ''); assert.equal(result.rows[1].files, rows[2].files); assert.equal(result.rows[1].refSeq, 3);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].sentId, 41); assert.equal(result.alias.get(3), 1);
 });
 
 test('external binding: a valid value is kept, a malformed value is dropped', () => {
@@ -295,6 +295,21 @@ test('the answer to a sent input', () => {
   assert.equal(sentAnswerId('✓ 已发送 #39'), 39);
   assert.equal(sentAnswerId('✓ Sent #7\n'), 7);
   for (const other of ['✗ 发送失败：timeout', '✓ 已更新：自动处理 开启\n模型 x', '已发送 #39', '✓ 已发送 #39 again', '#39']) assert.equal(sentAnswerId(other), undefined);
+  assert.deepEqual(sentAnswerIds('✓ 已发送 2 个文件 #122 #123'), [122, 123]);
+  assert.equal(sentAnswerId('✓ 已发送 2 个文件 #122 #123'), 123);
+  assert.deepEqual(sentAnswerIds('✓ 已发送 #39'), [39]);
+  for (const other of ['✓ 已发送 #39 again #40 x', '✗ 发送失败：x；已发出 #40、#41', '#1 #2']) assert.equal(sentAnswerIds(other), undefined);
+});
+
+test('a send of several messages hides every echo, also echoes with attachments and files; other echoes stay complete', () => {
+  const rows = [user(1, '主话题附件测试', { attachments: [{ id: 'up1' }, { id: 'up2' }] }), direct(2, '✓ 已发送 2 个文件 #122 #123'),
+    chat(3, '#122 → Jacob: 主话题附件测试 [photo]', { attachments: [{ id: 'a122' }] }),
+    chat(4, '#123 → Jacob: [file: 测试文档.pdf · 45 B]', { attachments: [{ id: 'a123' }], files: [{ key: '123', name: '测试文档.pdf', size: 45, state: 'attached' }] }),
+    chat(5, '#124 → Jacob: 从 agent 发的 [file: b.pdf · 1 KB]', { files: [{ key: '124', name: 'b.pdf', size: 1024, state: 'attached' }] })];
+  const result = mergeSentRows(rows);
+  assert.deepEqual(result.rows.map(row => [row.id, row.sentId]), [['u1', 122], ['c5', undefined]]);
+  assert.equal(result.rows[1], rows[4]);
+  assert.deepEqual([...result.alias], [[2, 1], [3, 1], [4, 1]]);
 });
 
 const user = (refSeq, text, more = {}) => ({ id: `u${refSeq}`, role: 'user', text, refSeq, ...more });
@@ -335,14 +350,13 @@ test('an answer after other rows does not claim an older input', () => {
   assert.equal(mergeSentRows(rows).rows, rows);
 });
 
-test('lines of other messages in the same row stay; files keep a row', () => {
+test('lines of other messages in the same row stay; an echo with only its files goes', () => {
   const rows = [user(1, 'mine'), direct(2, '✓ 已发送 #60'), chat(3, '#60 → Jacob: mine  \n#61 ← James: theirs  \nsecond line  \n#62 → Jacob: from my phone'),
     user(4, 'photo text'), direct(5, '✓ 已发送 #63'), chat(6, '#63 → Jacob: photo text', { attachments: [{ id: 'a1' }] })];
   const result = mergeSentRows(rows);
-  assert.deepEqual(result.rows.map(row => row.id), ['u1', 'c3', 'u4', 'c6']);
+  assert.deepEqual(result.rows.map(row => row.id), ['u1', 'c3', 'u4']);
   assert.equal(result.rows[1].text, '#61 ← James: theirs  \nsecond line  \n#62 → Jacob: from my phone');
-  assert.equal(result.rows[3].text, ''); assert.equal(result.rows[3].attachments.length, 1);
-  assert.equal(result.alias.has(3), false);
+  assert.equal(result.alias.has(3), false); assert.equal(result.alias.get(6), 4);
   // An older row with the same number above the input is never touched.
   const older = [chat(1, '#70 → Jacob: old'), user(2, 'new'), direct(3, '✓ 已发送 #70')];
   assert.equal(mergeSentRows(older).rows[0], older[0]);
