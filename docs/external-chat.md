@@ -258,7 +258,7 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 - 全量：`npm run client:check` 189/189；`npm --prefix apps/mobile run check` 通过，手机 `npm test` 313 项中 312 通过、1 跳过、0 失败。桌面 `npm run desktop:typecheck`、`npm run desktop:build` 通过；`HERMES_TEST_CHROME=/usr/bin/google-chrome node --test --test-concurrency=2 apps/desktop/tests/*.test.mjs` 349 项中 329 通过、12 跳过、8 失败。同一环境在未改动的 `8704945` 归档副本上逐项重跑，8 项同样失败（既有 Chromium 结果截断/ENOBUFS、页面焦点和布局项），没有新增失败。`git diff --check` 通过；仓库没有单独的 lint 命令。
 - 没有做：与并行开发的插件及真实 tg-userbot/Gateway 联调，Jamie 的 Mac 和 iPhone 上的呈现、原生打开/保存验收。没有发布、安装包构建、OTA、推送、服务变更或 Mac mini 操作。
 
-### 助手模式（本机，2026-12-05；候选未发布）
+### 助手模式（本机，2026-12-05；已发布，见发布记录）
 
 - 共享 client：`external-chat.test.mjs` 新增 4 项（`actions` 的容错解析、各状态的显示、`runExternalAction` 的请求和拒绝、`suggestion` 的解析和文字）；回复模式的文字改为 Assist。`npm run client:check` 194/194。
 - 桌面：`external-actions-ui.test.mjs` 2 项（生产 service + SDK；Chromium 中的生产 `DesktopShellView`）：side chat 中卡片的两个按钮、双击和另一个按钮不再发请求、receipt 成功仍等待、running/done/failed/hidden、拒绝原因、断线禁用、主 Session 的入口文字和位置、点击打开 side chat、side chat 标记、两条时的文字、没有建议时不显示。`external-auto-reply-ui.test.mjs` 的文字改为 Assist。
@@ -363,3 +363,20 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
   - iOS：`publish.mjs rollback --platform ios --runtime b32a4b59… --to 4e257671-b9b0-415c-a4ee-496650501195`。
   - tg-userbot：`git revert 84aeb3c` 并重启 Gateway；旧回复只有最后一个编号，新客户端照常解析。
 - **没有做：** Gateway 重启（Jamie 执行）；Jamie 的 Mac 和 iPhone 上的实际外观。
+
+### 2026-12-05 助手模式（Jamie「全部发布」）
+
+- **规则：** tg-userbot 设计 §10.12：agent 不再自己发到 Telegram，只登记建议；side session 中的卡片有 Send to Telegram 和 Dismiss 两个按钮；主 Session 的 Assist 按钮旁显示 Suggested reply 入口。
+- **插件：** hermes-app-plugin v0.2.76（`c66d998`，功能 `c155c9e`），`current` → `releases/0.2.76`；Gateway 重启后生效。
+- **tg-userbot：** `master` `e850b47`（tg_bridge 0.8.0）；两个 daemon 已重启，tg_bridge 0.8.0 在 Gateway 重启后生效。
+- **提交：** `12c0004`（客户端）、`bfa078d`（v0.1.158）、`c4305a7`（修复）、`522a433`（v0.1.159）。`main` 和 tag `v0.1.159` 在 `522a433`。
+- **跳过的版本：** v0.1.158 在 Mac mini 的 `desktop:check` 停在类型检查（`external-message-actions.tsx` 中无参数的 `useRef<string>()`，React 19 类型要求初始值），没有 Release。tag 保留，修复作为 v0.1.159 发布。
+- **桌面：** v0.1.159 在 Mac mini 构建：351 项，278 通过，0 失败；`npm audit` 0。签名 `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`；公证 `32df0971-011c-4eb7-9160-75b685f25ca4` `"status":"Accepted"`；`source=Notarized Developer ID`。12 个 App code SHA-256 与本机 `522a433` 构建一致；下载的 DMG `sha256sum -c` OK。更新 zip sha256 `4adda516…`；删除了 v0.1.156 的 zip。
+- **Expo：** `bfa078d` 时重启（PID 1476137）；v0.1.159 只改桌面，手机代码与 `bfa078d` 相同。
+- **iOS：** 签名更新 `0cc951f4-72ba-4f4a-902e-df9a2dba542e`，runtime `b32a4b59c09764da6bb60618bb3513d46fe43d86`，提交 `bfa078d`。没有新的 TestFlight build。
+- **回滚：**
+  - 插件：`ln -sfn releases/0.2.75 current` 并重启 Gateway。
+  - 桌面：发布更高版本（客户端不降级）。
+  - iOS：`publish.mjs rollback --platform ios --runtime b32a4b59… --to be9d9298-eeee-4b29-835a-92c2d2326261`。
+  - tg-userbot：`git revert e850b47 2d1208f eead391`，重启两个 daemon 和 Gateway。
+- **没有做：** Gateway 重启（Jamie 执行）；真实来信产生的卡片；Jamie 的 Mac 和 iPhone 上的按钮实测。
