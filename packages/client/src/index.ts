@@ -8,6 +8,8 @@ import { validSitePath } from './attachmentPages';
 import { userMessageSender } from './userMessage';
 import { DEVICE_NOT_BOUND_CODE } from './sendErrors';
 import { parseMemberIdentity, type MemberIdentity } from './memberIdentity';
+import { EXTERNAL_MEMBERS_TTL_MS, parseExternalMembers, type ExternalMembers } from './mentions';
+export { EXTERNAL_MEMBERS_TTL_MS, MENTION_ROW_LIMIT, parseExternalMembers, mentionTrigger, filterMentionMembers, replaceMention, type ExternalMember, type ExternalMembers, type MentionTrigger } from './mentions';
 export { userMessageText } from './userMessage';
 export { DEVICE_NOT_BOUND_CODE, DEVICE_NOT_BOUND_MESSAGE, isDeviceNotBoundError } from './sendErrors';
 export { memberIdentityText, parseMemberIdentity, type MemberIdentity } from './memberIdentity';
@@ -310,6 +312,9 @@ export class HermesClient {
   supportsChannelArchive = false;
   /** Session context size and cumulative tokens at `/v1/threads/{id}/usage` (plugin 0.2.55+). */
   supportsThreadUsage = false;
+  /** Group composer members (`thread_external_members`); cached only in this connection. */
+  supportsExternalMembers = false;
+  private externalMembersCache = new Map<string, { binding: string; expires: number; value?: ExternalMembers; pending?: Promise<ExternalMembers> }>();
   supportsVault = false;
   /** Edit, CSV import, save prompts that update or reuse a saved login (plugin 0.2.59+). */
   supportsVaultManage = false;
@@ -459,7 +464,7 @@ export class HermesClient {
     }
     return obj(response.body);
   }
-  async capabilities(signal?: AbortSignal) { const x = await this.call('GET','/v1/capabilities',undefined,signal); if (x.protocol !== 1) throw new ProtocolError('unsupported protocol'); this.supportsLatest=x.history_latest===true; this.supportsFullHistory=x.history_full===true; this.supportsChangedRefs=this.supportsFullHistory&&x.changed_refs===true; this.supportsSendIdentity=x.message_send_identity===true; this.supportsChannelWorkspace=x.channel_workspace===true&&x.channel_files===true&&x.channel_agents===true&&Boolean(this.options.http.conditionalRequest); this.supportsChannelPrimaryPath=x.channel_primary_path===true; this.supportsSessionFiles=x.session_files===true; this.supportsFileSearch=x.file_search===true; this.supportsSessionSearch=x.session_search===true; this.supportsSessionSearchRefine=this.supportsSessionSearch&&x.session_search_refine===true; this.supportsSessionLabels=x.session_labels===true; this.supportsCatalogueThreads=x.catalogue_threads===true; this.cataloguePageLimit=typeof x.catalogue_page_limit==='number'&&Number.isSafeInteger(x.catalogue_page_limit)&&x.catalogue_page_limit>30?Math.min(x.catalogue_page_limit,500):30; this.supportsAttachmentOrigin=x.attachment_origin===true&&x.history_around===true&&x.history_latest===true; this.supportsThreadBranch=x.thread_branch===true; this.supportsThreadSide=this.supportsThreadBranch&&x.thread_side===true; this.supportsMessageSources=x.message_sources===true; this.supportsThreadExport=x.thread_export===true&&Boolean(this.options.http.download);this.supportsChannelArchive=x.channel_archive===true; this.supportsThreadUsage=x.thread_usage===true; this.supportsVault=x.vault===true; this.supportsVaultManage=this.supportsVault&&x.vault_manage===true; this.supportsEnvKeys=x.env_keys===true; this.supportsMemberIdentity=x.member_identity===true; this.supportsProfileFiles=x.profile_files===true; const screen=(x.remote_screen&&typeof x.remote_screen==='object'?x.remote_screen:undefined) as {protocol?:unknown;name?:unknown}|undefined; this.remoteScreen=screen?.protocol===1?{name:typeof screen.name==='string'&&screen.name.trim()?screen.name.trim().slice(0,64):'Remote browser'}:undefined; this.supportsAutomations=x.automations===true&&x.thread_origin===true; this.supportsAutomationsPaged=this.supportsAutomations&&x.automations_paged===true; this.supportsAutomationControls=this.supportsAutomations&&x.automation_controls===true; this.supportsAutomationEditors=this.supportsAutomations&&x.automation_editors===true; this.supportsThreadModel=x.thread_model===true; this.supportsChunkedUpload=x.chunked_uploads===true&&Boolean(this.options.http.uploadChunk); this.uploadMaxBytes=this.supportsChunkedUpload&&typeof x.upload_max_bytes==='number'&&Number.isSafeInteger(x.upload_max_bytes)&&x.upload_max_bytes>SINGLE_UPLOAD_BYTES?x.upload_max_bytes:SINGLE_UPLOAD_BYTES; this.capabilitiesReady=true; return x }
+  async capabilities(signal?: AbortSignal) { const x = await this.call('GET','/v1/capabilities',undefined,signal); if (x.protocol !== 1) throw new ProtocolError('unsupported protocol'); this.supportsLatest=x.history_latest===true; this.supportsFullHistory=x.history_full===true; this.supportsChangedRefs=this.supportsFullHistory&&x.changed_refs===true; this.supportsSendIdentity=x.message_send_identity===true; this.supportsChannelWorkspace=x.channel_workspace===true&&x.channel_files===true&&x.channel_agents===true&&Boolean(this.options.http.conditionalRequest); this.supportsChannelPrimaryPath=x.channel_primary_path===true; this.supportsSessionFiles=x.session_files===true; this.supportsFileSearch=x.file_search===true; this.supportsSessionSearch=x.session_search===true; this.supportsSessionSearchRefine=this.supportsSessionSearch&&x.session_search_refine===true; this.supportsSessionLabels=x.session_labels===true; this.supportsCatalogueThreads=x.catalogue_threads===true; this.cataloguePageLimit=typeof x.catalogue_page_limit==='number'&&Number.isSafeInteger(x.catalogue_page_limit)&&x.catalogue_page_limit>30?Math.min(x.catalogue_page_limit,500):30; this.supportsAttachmentOrigin=x.attachment_origin===true&&x.history_around===true&&x.history_latest===true; this.supportsThreadBranch=x.thread_branch===true; this.supportsThreadSide=this.supportsThreadBranch&&x.thread_side===true; this.supportsMessageSources=x.message_sources===true; this.supportsThreadExport=x.thread_export===true&&Boolean(this.options.http.download);this.supportsChannelArchive=x.channel_archive===true; this.supportsThreadUsage=x.thread_usage===true; this.supportsExternalMembers=x.thread_external_members===true; this.supportsVault=x.vault===true; this.supportsVaultManage=this.supportsVault&&x.vault_manage===true; this.supportsEnvKeys=x.env_keys===true; this.supportsMemberIdentity=x.member_identity===true; this.supportsProfileFiles=x.profile_files===true; const screen=(x.remote_screen&&typeof x.remote_screen==='object'?x.remote_screen:undefined) as {protocol?:unknown;name?:unknown}|undefined; this.remoteScreen=screen?.protocol===1?{name:typeof screen.name==='string'&&screen.name.trim()?screen.name.trim().slice(0,64):'Remote browser'}:undefined; this.supportsAutomations=x.automations===true&&x.thread_origin===true; this.supportsAutomationsPaged=this.supportsAutomations&&x.automations_paged===true; this.supportsAutomationControls=this.supportsAutomations&&x.automation_controls===true; this.supportsAutomationEditors=this.supportsAutomations&&x.automation_editors===true; this.supportsThreadModel=x.thread_model===true; this.supportsChunkedUpload=x.chunked_uploads===true&&Boolean(this.options.http.uploadChunk); this.uploadMaxBytes=this.supportsChunkedUpload&&typeof x.upload_max_bytes==='number'&&Number.isSafeInteger(x.upload_max_bytes)&&x.upload_max_bytes>SINGLE_UPLOAD_BYTES?x.upload_max_bytes:SINGLE_UPLOAD_BYTES; this.capabilitiesReady=true; return x }
   /** Developer crash report for this server's client log; never shown to the user. */
   async reportClientLog(report: ClientLogReport, signal?: AbortSignal): Promise<void> { await this.call('POST','/v1/client-logs',report,signal,undefined,10000) }
   protected adoptCapabilities(owner: HermesClient): void {
@@ -484,6 +489,7 @@ export class HermesClient {
     this.supportsThreadExport = owner.supportsThreadExport;
     this.supportsChannelArchive = owner.supportsChannelArchive;
     this.supportsThreadUsage = owner.supportsThreadUsage;
+    this.supportsExternalMembers = owner.supportsExternalMembers;
     this.supportsVault = owner.supportsVault;
     this.supportsVaultManage = owner.supportsVaultManage;
     this.supportsEnvKeys = owner.supportsEnvKeys;
@@ -690,6 +696,33 @@ export class HermesClient {
     if (!text || !/^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) throw new ProtocolError('invalid switch');
     await this.hiddenExternalCommand(threadId, text, requestId, 'switch', signal);
   }
+  /** Group members in server order. Never request for DMs, normal/side Threads or old servers.
+   * A failed refresh drops the old list; callers silently hide the menu. Empty lists are cached too. */
+  async externalMembers(threadId: string): Promise<ExternalMembers> {
+    const thread = this.threads.get(threadId), external = thread?.external;
+    if (!this.supportsExternalMembers || !external || external.chat_kind !== 'group' || thread?.side_of || thread?.archived) {
+      this.externalMembersCache.delete(threadId);
+      return { members: [], updated_at: null };
+    }
+    const binding = JSON.stringify([external.source, external.account, external.chat_id]);
+    const cached = this.externalMembersCache.get(threadId);
+    if (cached?.binding === binding) {
+      if (cached.pending) return cached.pending;
+      if (cached.value && cached.expires > Date.now()) return cached.value;
+    }
+    const entry: { binding: string; expires: number; value?: ExternalMembers; pending?: Promise<ExternalMembers> } = { binding, expires: 0 };
+    this.externalMembersCache.set(threadId, entry);
+    entry.pending = this.call('GET', `/v1/threads/${idPath(threadId)}/external-members`).then(body => {
+      const value = parseExternalMembers(body);
+      entry.value = value; entry.expires = Date.now() + EXTERNAL_MEMBERS_TTL_MS; entry.pending = undefined;
+      return value;
+    }, error => {
+      if (this.externalMembersCache.get(threadId) === entry) this.externalMembersCache.delete(threadId);
+      throw error;
+    });
+    return entry.pending;
+  }
+
   /** Fetch a file at its original message. Only a bridged main Session's declared remote/failed command is accepted.
    * No outbox/message row is created; the bridge publishes the authoritative file state separately. */
   async fetchExternalFile(threadId: string, command: string, requestId: string, signal?: AbortSignal): Promise<void> {

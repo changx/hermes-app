@@ -816,3 +816,32 @@ test('bridged session: the composer names the chat, a sent input is one row, Rep
     assert.equal(side.composerTarget, undefined); assert.equal(side.messageActions.reply, undefined); assert.equal(typeof side.messageActions.toMain, 'function');
   } finally { await h.close(); }
 });
+
+
+test('members: App only supplies the owning connection loader for capable group main Threads', async () => {
+  const h=await harness({multiple:true});
+  try {
+    const account=h.api.client,shown=()=>h.timelines.get('t_one');
+    const external={source:'telegram',account:'jacob',chat_id:'-1',chat_kind:'group'};
+    account.supportsExternalMembers=true;
+    const calls=[],members=[{id:'123',name:'James',username:'atualu',insert:'@atualu'}];
+    account.externalMembers=async id=>{calls.push(id);return {members,updated_at:null};};
+    assert.equal(shown().loadMentionMembers,undefined,'normal Thread');
+    account.threads.set('t_one',{...account.threads.get('t_one'),external});await h.revision();
+    assert.equal(typeof shown().loadMentionMembers,'function');
+    assert.equal(await shown().loadMentionMembers(),members);assert.deepEqual(calls,['t_one']);
+    const before=shown().loadMentionMembers;
+    account.threads.set('t_one',{...account.threads.get('t_one'),external:{...external,chat_id:'-2'}});await h.revision();
+    assert.notEqual(shown().loadMentionMembers,before,'rebinding the same Thread refreshes the members and discards the old menu');
+    account.supportsExternalMembers=false;await h.revision();assert.equal(shown().loadMentionMembers,undefined,'old server');
+    account.supportsExternalMembers=true;account.threads.set('t_one',{...account.threads.get('t_one'),external:{...external,chat_kind:'dm'}});await h.revision();
+    assert.equal(shown().loadMentionMembers,undefined,'DM');
+    account.threads.set('t_one',{...account.threads.get('t_one'),external,side_of:{thread_id:'t_two',anchor_ref_seq:1}});await h.revision();
+    assert.equal(shown().loadMentionMembers,undefined,'side chat even if external was copied');
+    account.threads.set('t_one',{...account.threads.get('t_one'),side_of:undefined});await h.revision();
+    account.connectionState='retrying';await h.network('retrying');assert.equal(shown().loadMentionMembers,undefined,'offline');
+    account.connectionState='online';await h.network('online');
+    await h.appState('background');assert.equal(shown().loadMentionMembers,undefined,'background');
+    assert.equal(h.boxes.reduce((sum,box)=>sum+(box.enqueues??0),0),0,'reading members never sends a message');
+  }finally{await h.close();}
+});

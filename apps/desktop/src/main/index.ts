@@ -374,6 +374,12 @@ const registerDesktopApi = (): void => {
     else if (event.sender !== mainWindow?.webContents) throw new Error('Shell action required');
     return service.threadUsage(threadId);
   });
+  // Member lists belong to the requesting Session page, never another tab/connection.
+  handle('desktop:external-members', (event, id: unknown) => {
+    const threadId = text(id, 200);
+    if (threadId !== target(event)) throw new Error('Tab target mismatch');
+    return service.externalMembers(threadId);
+  });
   // Menus of the main window (sidebar Session rows) and of a Session page (its status bar).
   // The renderer builds the items; only the chosen id comes back. A Session page gives view coordinates.
   handle('desktop:context-menu', (event, items: unknown, x: unknown, y: unknown) => {

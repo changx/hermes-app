@@ -408,3 +408,92 @@ test('bridged session: the dock names the chat above the input card; a sent inpu
     assert.equal(normal.root.findByProps({ accessibilityLabel: 'Message text' }).props.placeholder, 'Message…');
   } finally { await act(async () => normal.unmount()); }
 });
+
+const mentionMembers = [
+  { id: '1', name: 'Sir James', username: 'other', insert: '@other' },
+  { id: '123', name: 'James Bond', username: 'atualu', insert: '@atualu' },
+  { id: '456', name: '小梅', username: null, insert: '@小梅' },
+  { id: '789', name: 'James Bond', username: null, insert: '@789' },
+  ...Array.from({length:8},(_,i)=>({id:String(1000+i),name:'Member '+i,username:null,insert:'@'+(1000+i)})),
+];
+async function mentionComposer(extra = {}) {
+  let root, text = '', props = extra, sends = 0;
+  const show = () => root.update(React.createElement(ChatTimeline, { ...defaults, ...props, text,
+    onText: value => { text = value; show(); }, onSend: () => { sends++; } }));
+  await act(async () => { root = create(React.createElement(ChatTimeline, { ...defaults })); show(); });
+  const input = () => root.root.findByProps({accessibilityLabel:'Message text'});
+  return { root, input, get text() { return text; }, get sends() { return sends; },
+    rows: () => root.root.findAll(node => node.type === 'Pressable' && /^mention-/.test(node.props.testID ?? '')),
+    async focus() { await act(async()=>input().props.onFocus()); },
+    async edit(value, caret=value.length, end=caret) { await act(async()=>input().props.onChangeText(value)); await act(async()=>input().props.onSelectionChange({nativeEvent:{selection:{start:caret,end}}})); },
+    async update(extra) { props={...props,...extra}; await act(async()=>show()); },
+    async close() { await act(async()=>root.unmount()); },
+  };
+}
+
+test('members: iOS compact list above composer, server order/ranking, tap insertion and native caret', async () => {
+  let loads=0;
+  const h=await mentionComposer({loadMentionMembers:async()=>{loads++;return mentionMembers;}});
+  try {
+    assert.equal(loads,1,'fetch when the Thread opens, not when @ is typed');
+    await h.focus();await h.edit('@');
+    assert.equal(h.rows().length,8);
+    assert.deepEqual(h.rows().slice(0,4).map(row=>row.props.accessibilityLabel),['Sir James, @other','James Bond, @atualu','小梅','James Bond']);
+    const menu=h.root.root.findByProps({testID:'mention-menu'});
+    assert.equal(menu.props.keyboardShouldPersistTaps,'always');assert.equal(menu.props.style.backgroundColor,'#fff');assert.equal(menu.props.style.maxHeight,232);
+    const dock=h.root.root.findByProps({testID:'composer-dock'});
+    const order=dock.findAll(node=>['mention-menu','composer-card'].includes(node.props.testID)).map(node=>node.props.testID);
+    assert.deepEqual([...new Set(order)],['mention-menu','composer-card']);
+    await h.edit('#41 @JAM tail',8);
+    assert.deepEqual(h.rows().map(row=>row.props.accessibilityLabel),['James Bond, @atualu','James Bond','Sir James, @other']);
+    await act(async()=>h.rows()[0].props.onPress());
+    assert.equal(h.text,'#41 @atualu  tail');assert.deepEqual(h.input().props.selection,{start:12,end:12});
+    assert.equal(h.rows().length,0);assert.equal(h.sends,0);
+    // An in-flight native event with the old caret must not cancel the insertion caret.
+    await act(async()=>h.input().props.onSelectionChange({nativeEvent:{selection:{start:8,end:8}}}));
+    assert.deepEqual(h.input().props.selection,{start:12,end:12});
+    // Native confirms the inserted caret; subsequent selection is not forced.
+    await act(async()=>h.input().props.onSelectionChange({nativeEvent:{selection:{start:12,end:12}}}));
+    assert.equal(h.input().props.selection,undefined);
+    await h.edit('@小');await act(async()=>h.rows()[0].props.onPress());assert.equal(h.text,'@小梅 ');
+    await h.edit('@James B');await act(async()=>h.rows()[1].props.onPress());assert.equal(h.text,'@789 ');
+    assert.equal(loads,1);assert.equal(h.sends,0);
+  } finally {await h.close();}
+});
+
+test('members: caret/boundary, spaces, newline, selection, blur and hidden page close the mobile menu', async () => {
+  const h=await mentionComposer({loadMentionMembers:async()=>mentionMembers});
+  try {
+    await h.focus();
+    for(const text of ['mail@Ja','(@Ja','@James nope','@James\n']){await h.edit(text);assert.equal(h.rows().length,0,text);}
+    await h.edit('@James B');assert.equal(h.rows().length,2);
+    await h.edit('@Ja',3,1);assert.equal(h.rows().length,0);
+    await h.edit('@');await act(async()=>h.input().props.onBlur());assert.equal(h.rows().length,0);
+    await h.focus();assert.equal(h.rows().length,8);
+    await h.update({active:false});assert.equal(h.rows().length,0);
+    await h.update({active:true});assert.equal(h.rows().length,8);
+    await h.update({loadMentionMembers:undefined});assert.equal(h.rows().length,0,'capability/binding gate removes the list at once');
+    assert.equal(h.sends,0);
+  } finally {await h.close();}
+});
+
+test('members: mobile refreshes at five minutes, failures/empty lists stay silent, old pages cannot publish late data', async () => {
+  const originalSet=globalThis.setTimeout,originalClear=globalThis.clearTimeout,timers=new Map();let next=0,loads=0,fail=false,empty=false;
+  globalThis.setTimeout=(fn,ms,...args)=>ms===300000?(timers.set(++next,fn),-next):originalSet(fn,ms,...args);
+  globalThis.clearTimeout=id=>id<0?timers.delete(-id):originalClear(id);
+  const load=async()=>{loads++;if(fail)throw Error('private diagnostic');return empty?[]:mentionMembers;};
+  const h=await mentionComposer({loadMentionMembers:load});
+  const fire=async()=>{const jobs=[...timers.values()];timers.clear();await act(async()=>{jobs.forEach(fn=>fn());});};
+  try {
+    await h.focus();await h.edit('@');assert.equal(h.rows().length,8);assert.equal(loads,1);assert.equal(timers.size,1);
+    fail=true;await fire();assert.equal(loads,2);assert.equal(h.rows().length,0);assert.ok(!labels(h.root).some(x=>/diagnostic|failed|loading/i.test(x)));
+    fail=false;empty=true;await fire();assert.equal(h.rows().length,0);
+    empty=false;await fire();assert.equal(h.rows().length,8);
+    let resolve;
+    await h.update({threadId:'old',loadMentionMembers:()=>new Promise(r=>{resolve=r;})});assert.equal(h.rows().length,0);
+    await h.update({threadId:'new',loadMentionMembers:async()=>[]});
+    await act(async()=>resolve(mentionMembers));assert.equal(h.rows().length,0,'old response cannot fill new Thread');
+    await h.update({active:false});assert.equal(timers.size,0,'hidden page stops refresh');
+  } finally {await h.close();globalThis.setTimeout=originalSet;globalThis.clearTimeout=originalClear;}
+  assert.equal(timers.size,0);
+});

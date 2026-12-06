@@ -19,6 +19,7 @@ import { ExternalMark } from './ExternalMark';
 import type { ExternalAutoReply, ExternalTarget } from '../../../packages/client/src/externalChat';
 import { AutoReplyButton } from './AutoReplyButton';
 import { SuggestionButton } from './SuggestionButton';
+import { useMemberMentions, type LoadMentionMembers } from './MemberMentions';
 import { reuseWorkViews, workGroups, workIsExpanded, type WorkChoice, type WorkGroupView } from '../../../packages/client/src/workPresentation';
 import { hasRunningReceipt } from './receiptState';
 import { chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from '../../../packages/client/src/chatPresentation';
@@ -128,6 +129,8 @@ interface Props {
   sides?: ReadonlyMap<number, readonly SideChatRow[]>;
   /** Bridged session (docs/external-chat.md): the outside chat that gets what the user types. */
   composerTarget?: ExternalTarget;
+  /** Only capable group main Threads provide this connection-scoped, cached loader. */
+  loadMentionMembers?: LoadMentionMembers;
   /** Bridged session whose bridge reports it: the chat's auto-reply state, shown as a switch beside the target. */
   autoReply?: ExternalAutoReply;
   /** Offline: the switch shows and cannot be pressed. */
@@ -213,6 +216,8 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
     for (const id of focusedDockInputs.current) if (id.startsWith('answer:') && !live.has(id)) focusedDockInputs.current.delete(id);
   }, [props.interactions]);
   const textSelection = useRef<{ start: number; end: number } | null>(null);
+  const mentions = useMemberMentions(props.threadId, props.text, props.onText, props.loadMentionMembers,
+    props.active && !props.busy && !props.attachmentsBusy, inputFocused);
   const reportedInset = useRef(0);
   // Temporary diagnostic (keyboardTrace.ts): library keyboard values and the dock's window position.
   const libraryKeyboard = useReanimatedKeyboardAnimation();
@@ -409,7 +414,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
     // Android setLines also fixes the widget's height, so leave it unset there.
     numberOfLines={Platform.OS === 'ios' && props.text.length === 0 ? 1 : undefined}
     onFocus={() => { dockInputFocus('composer', true); setInputFocused(true); traceSample('focus'); }} onBlur={() => { dockInputFocus('composer', false); setInputFocused(false); traceSample('blur'); }}
-    style={[styles.composeInput, { lineHeight: composerLineHeight, maxHeight: composerMaxHeight }]} scrollEnabled underlineColorAndroid="transparent" placeholder={props.composerTarget?.placeholder ?? 'Message…'} value={props.text} onChangeText={value => { traceSample('text', { len: value.length, lines: value.split('\n').length }); props.onText(value); }} onSelectionChange={e => { textSelection.current = e.nativeEvent.selection; }} />;
+    style={[styles.composeInput, { lineHeight: composerLineHeight, maxHeight: composerMaxHeight }]} scrollEnabled underlineColorAndroid="transparent" placeholder={props.composerTarget?.placeholder ?? 'Message…'} value={props.text} onChangeText={value => { traceSample('text', { len: value.length, lines: value.split('\n').length }); mentions.onText(value); }} selection={mentions.selection} onSelectionChange={e => { const value = e.nativeEvent.selection; textSelection.current = value; mentions.onSelection(value); }} />;
   const composerParts: ComposerParts = { input: composerInputNode, expanded: inputFocused, onPressField: () => composerInput.current?.focus(),
     send: <ComposerSendButton onPress={props.onSend} disabled={props.busy || !!props.attachmentsBusy || (!props.text.trim() && !props.attachmentCount)} busy={props.busy} /> };
   return <KeyboardGestureArea style={styles.flex} interpolator="ios" textInputNativeID={composerID} offset={gestureOffset}>
@@ -525,6 +530,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
         {!!props.suggestion && !!props.onSuggestion && <SuggestionButton label={props.suggestion.label} onOpen={() => props.onSuggestion!(props.suggestion!.threadId)} />}
         {!!props.autoReply && !!props.onAutoReply && <AutoReplyButton auto={props.autoReply} disabled={props.autoReplyDisabled} onSwitch={props.onAutoReply} />}
       </View>}
+      {mentions.menu}
       {props.composerAccessory ? props.composerAccessory(composerParts, setComposerHeight)
         : <ComposerCard expanded={inputFocused} send={composerParts.send} onPressField={composerParts.onPressField}
           onLayout={e => setComposerHeight(e.nativeEvent.layout.height + 14)}>{composerInputNode}</ComposerCard>}

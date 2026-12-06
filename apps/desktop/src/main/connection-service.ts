@@ -413,6 +413,7 @@ export class DesktopConnectionService {
       supportsAutomationEditors: this.client?.supportsAutomationEditors === true,
       supportsThreadBranch: this.client?.supportsThreadBranch === true,
       supportsThreadSide: this.client?.supportsThreadSide === true,
+      supportsExternalMembers: this.client?.supportsExternalMembers === true,
       supportsMessageSources: this.client?.supportsMessageSources === true,
       supportsThreadExport: this.client?.supportsThreadExport === true,
       supportsSessionFiles: this.client?.supportsSessionFiles === true,
@@ -1315,6 +1316,11 @@ export class DesktopConnectionService {
     if (!threadId) return { ok: false };
     const title = this.client?.threads.get(threadId)?.title ?? "Message";
     return this.saveText("Export Hermes message", `${title} - message`, text.endsWith("\n") ? text : `${text}\n`);
+  }
+
+  /** Optional group composer data; failures never become a global action error. */
+  async externalMembers(threadId: string) {
+    try { return (await this.client?.externalMembers(threadId))?.members ?? []; } catch { return []; }
   }
 
   /** Context size and total tokens of a Session; null when the server does not report them or the read fails. */

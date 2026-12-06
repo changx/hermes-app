@@ -164,6 +164,15 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 - 系统推送：App 还没有推送（`docs/push-notification-design.md` 只是设计）。新建议让 side chat 有未读标记，主 Session 显示入口，没有系统通知。
 - Jamie 在主 Session 或手机 Telegram 上自己回复后，桥接把未处理的建议标为过时（按钮变成 `已过时：…`）。客户端不需要做什么。
 
+### 10. @ 成员菜单（候选，未发布）
+
+- 仅桥接群聊（`external.chat_kind: group`）的主 Session 提供；普通 Session、私聊和 side chat 不提供。服务器必须声明 `thread_external_members`，且成员列表非空。
+- 打开主 Session 时读取 `GET /v1/threads/{id}/external-members`（沿用配对设备认证）。按连接和 Thread 缓存 5 分钟；页面可见时每 5 分钟刷新，返回页面时先用尚未过期的缓存。失败静默收起菜单，不影响草稿或普通发送。
+- 输入开头或空白后的 `@` 显示最多 8 个成员，姓名旁边显示 `@username`（如果有）。按姓名或 username 不分大小写筛选，前缀匹配优先，同一优先级保留服务器的最近发送者顺序。允许姓名中的空格；换行、选中文字或没有匹配项时收起。
+- 选择后，用服务器给出的 `insert` 加一个空格替换光标前的 `@<查询>`，光标放在空格后；回复编号、前后草稿都保留，不发送消息。客户端不猜 username，也不生成 Telegram 链接。
+- 桌面：输入框上方的浅色列表，↑/↓ 选择，Enter 或 Tab 插入（菜单打开时 Enter 不发送），Esc 收起；也可以点击。输入法确认的 Enter 不拦截。iOS：输入框上方紧凑浅色列表，点一行插入，保留键盘。
+- 纯函数在 `packages/client/src/mentions.ts`；双端各自处理原生光标和菜单。共享 client 读取 capability、校验列表并按 Thread 缓存；桌面通过仅限当前页面的 `desktop:external-members` IPC 获取，手机使用该页所属连接。测试模拟服务端接口，真实 Telegram 联调及 Mac/iPhone 键盘、触摸效果待验收；没有发布或更新安装包。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。
@@ -177,7 +186,7 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 
 - 服务器在 Thread 行上给出 `external: {source, account, chat_id, chat_kind}`（插件 `docs/thread-external.md`）。`GET /v1/threads/{id}` 和 catalogue 行都有。
 - 共享 client 保留这个字段（`Thread`、`ThreadSummary`、目录行）。格式不对的值被丢弃，不让 Thread 行失效。服务器去掉绑定后，本地的行也去掉。
-- 客户端不看 capability，只看字段是否存在。旧服务器没有这个字段，客户端行为不变。
+- 目标、标记、回复等既有呈现只看字段是否存在，不看 capability；旧服务器没有这些字段时行为不变。@ 成员列表是按需接口，另按第 10 节的 `thread_external_members` 门控。
 - 自动回复状态在绑定里：`external.auto_reply: {state, paused_until?, on_command, off_command}`（插件 `docs/thread-external.md`，capability `thread_external_auto_reply`）。
   - `state` 是 `on` 或 `off`。`paused_until` 是 Unix 秒；过去的时间等于没有暂停，所以桥接不需要在暂停结束时再写一次。
   - 两条命令由桥接声明（tg-userbot 是 `/tg-reply on` 和 `/tg-reply off`）。客户端不写死命令文字。

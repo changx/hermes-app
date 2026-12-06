@@ -31,6 +31,7 @@ import type { DesktopAttachment, DesktopMessage, DesktopSnapshot, DesktopThread 
 import { SideMark, useSideChats } from './side-chats';
 import { autoReplySwitch, externalSuggestion, externalTarget, mergeSentRows, replyDraft, type SentRow } from '../../../../packages/client/src/externalChat';
 import { onReplyRequest } from './reply-request';
+import { useMemberMentions } from './member-mentions';
 import { MessageIcon } from './message-toolbar';
 import { ATTACHMENT_SIZE_RULE } from "../shared/attachment-input";
 import { fileSizeLimit, namePastedFiles } from './pasted-files';
@@ -365,7 +366,8 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
     finally { finish(); }
   };
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (mentions.keyDown(event) || event.key !== "Enter") return;
     const action = composerEnterAction(text, event);
     if (action === "send") { event.preventDefault(); safely(submit()); }
   };
@@ -399,6 +401,9 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   const target = useMemo(() => thread?.external && !thread.sideOf && snapshot.sidePanel !== true ? externalTarget(thread.external, thread.title) : undefined, [thread?.external, thread?.sideOf, thread?.title, snapshot.sidePanel]);
   const online = snapshot.connectionState === "online";
   const active = online && snapshot.interactions.length === 0 && !snapshot.vaultPrompts?.length;
+  const mentionBinding = thread?.external ? JSON.stringify([thread.external.source, thread.external.account, thread.external.chat_id, thread.external.chat_kind]) : '';
+  const mentions = useMemberMentions(threadId, mentionBinding,
+    !!target && thread?.external?.chat_kind === 'group' && snapshot.supportsExternalMembers === true && tabActive && online && !busy, text, input, update);
   // The chat's auto-reply (docs/external-chat.md): the bridge keeps the state on the Thread; a press asks it to switch.
   const auto = target ? thread?.external?.auto_reply : undefined;
   const autoKey = auto ? `${threadId}:${auto.state}:${auto.paused_until ?? ''}:${auto.mode ?? ''}:${auto.modes?.map(m => `${m.id}=${m.label}`).join(',') ?? ''}` : '';
@@ -439,10 +444,11 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
       </div>
       <button type="button" className="stop-button" aria-label="Stop agent" disabled={!online} onClick={() => safely(window.hermesDesktop.stopThread())}><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" /></svg><span>Stop</span></button>
     </div> : null}
+    {mentions.menu}
     {/* ChatGPT-style input card: attachments, borderless textarea, then a tool row with plus and a round send button. */}
     <div className="composer-box" onClick={event => { if (event.target === event.currentTarget || event.target === toolbar.current) input.current?.focus(); }}>
       {attachments.length ? <div className="composer-attachments">{attachments.map(item => <span className="composer-attachment" key={item.id}><AttachmentThumbnail attachment={item} />{item.name}<button type="button" disabled={busy} aria-label={`Remove ${item.name}`} onClick={() => remove(item)}>×</button><button type="button" aria-label={`Preview ${item.name}`} onClick={() => { setError(''); void window.hermesDesktop.previewAttachment(item.id).catch(() => { if (mounted.current) setError('The file could not be previewed.'); }); }}>Preview</button></span>)}</div> : null}
-      <textarea ref={input} rows={1} aria-label="Message" placeholder={target ? target.placeholder : threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId || busy} value={text} onChange={event => update(event.target.value)} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
+      <textarea ref={input} rows={1} aria-label="Message" placeholder={target ? target.placeholder : threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId || busy} value={text} onChange={event => { update(event.target.value); mentions.syncSelection(); }} onSelect={mentions.syncSelection} onFocus={mentions.onFocus} onBlur={mentions.onBlur} aria-controls={mentions.controls} aria-expanded={!!mentions.controls} aria-autocomplete={mentions.controls ? "list" : undefined} aria-activedescendant={mentions.activeDescendant} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
       <div className="composer-toolbar" ref={toolbar}>
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
         {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}

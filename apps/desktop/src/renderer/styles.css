@@ -686,7 +686,12 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .load-older { display: block; margin: 0 auto 20px; }
 .new-messages { position: absolute; right: 24px; bottom: 16px; border: 0; border-radius: 999px; padding: 8px 13px; color: #294e7b; background: #e7eef7; box-shadow: 0 5px 18px rgb(0 0 0 / 20%); }
 /* ChatGPT-style composer: no dock bar; a white rounded card floats 12px above the window bottom. */
-.composer { display: block; padding: 0 16px 12px; }
+.composer { position: relative; display: block; padding: 0 16px 12px; }
+.mention-menu { position: absolute; left: 16px; right: 16px; bottom: 100%; z-index: 3; padding: 4px; margin-bottom: 6px; border: 1px solid #e3e9f0; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 10%); max-height: min(320px, 45vh); overflow-y: auto; }
+.mention-menu > button { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-radius: 8px; background: transparent; text-align: left; padding: 8px 12px; cursor: pointer; }
+.mention-menu > button[aria-selected="true"] { background: #eef5ff; }
+.mention-name { color: #1f2329; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-username { flex-shrink: 0; color: #607187; }
 .composer > [role="alert"] { margin: 0 0 6px; padding: 0 4px; color: #9d1b32; font-size: var(--app-font-size); }
 .composer-box { display: flex; flex-direction: column; border: 1px solid #e5e5e5; border-radius: 22px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 4px 16px rgb(0 0 0 / 5%); cursor: text; transition: border-color .15s, box-shadow .15s; }
 .composer-box:focus-within { border-color: #d4d4d4; box-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 6px 20px rgb(0 0 0 / 8%); }
