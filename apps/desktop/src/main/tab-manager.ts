@@ -230,7 +230,8 @@ export class DesktopTabManager {
     }
     this.publish();
     // Opening a Session from the sidebar moves keyboard focus into its page.
-    if (this.activeTabId && this.activeTabId !== previous) this.focusActive();
+    // A group with no tab moves it to the main window: a hidden page gets no keys, so shortcuts would stop.
+    if (this.activeTabId !== previous) this.focusActive();
   }
   activate(id: string): void {
     const tab = this.tabs.get(id); if (!tab) throw new Error('Tab unavailable');
@@ -249,7 +250,7 @@ export class DesktopTabManager {
     if (active) this.activeTabId = rest[Math.min(Math.max(index, 0), rest.length - 1)];
     if (active) this.service.deactivateThread();
     if (tab.threadId) this.releasePage(tab.threadId);
-    if (this.activeTabId) this.activate(this.activeTabId); else { this.service.deactivateThread(); this.publish(); }
+    if (this.activeTabId) this.activate(this.activeTabId); else { this.service.deactivateThread(); this.publish(); this.focusActive(); }
   }
   /** Context-menu entries for one tab, in display order. Tab order is insertion order. */
   menu(id: string): { action: TabMenuAction; label: string; enabled: boolean }[] {
@@ -286,9 +287,11 @@ export class DesktopTabManager {
     if (!tab || tab.kind !== 'session' || !this.bounds.visible || tab.view.webContents.isDestroyed()) return;
     tab.view.webContents.focus(); tab.view.webContents.send('desktop:focus-composer');
   }
+  /** Focuses the active tab's page; with no shown tab, the main window, so keyboard shortcuts keep working. */
   private focusActive(): void {
     const tab = this.activeTabId ? this.tabs.get(this.activeTabId) : undefined;
     if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.focus();
+    else if (!tab && !this.window.isDestroyed()) this.window.webContents.focus();
   }
   private destroy(tab: Tab): void {
     for (const id of tab.sides ?? []) { const panel = this.panels.get(id); if (panel) { this.destroyView(panel); this.panels.delete(id); this.releasePage(panel.threadId); } }

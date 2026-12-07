@@ -90,6 +90,19 @@ test('connection groups: Cmd+1 shows All and Cmd+2 to Cmd+9 show the groups from
   assert.equal(press(f.window.webContents,{key:'2'}),false);
   assert.equal(f.manager.snapshot().tabs.length,2);
 });
+test('connection groups: a group with no tab gives keyboard focus to the main window, so the shortcuts keep working', async()=>{
+  const f=groupFixture();await f.service.selectThread('a');const [a]=[...f.manager.tabs.values()];
+  const press=(contents,input)=>{const event={prevented:false,preventDefault(){this.prevented=true;}};contents.emit('before-input-event',event,{type:'keyDown',...input});return event.prevented;};
+  f.window.webContents.focused=false;
+  // Home has no tab: the Work tab is hidden and the main window (sidebar) gets the keys.
+  assert.equal(press(a.view.webContents,{meta:true,key:'3'}),true);
+  assert.equal(f.manager.activeTabId,undefined);assert.equal(a.view.visible,false);assert.equal(f.window.webContents.focused,true);
+  a.view.webContents.focused=false;
+  assert.equal(press(f.window.webContents,{meta:true,key:'2'}),true);
+  assert.equal(f.manager.activeTabId,a.id);assert.equal(a.view.webContents.focused,true,'the Work tab gets the keys again');
+  // Closing the last tab of a group also gives the focus to the main window.
+  f.window.webContents.focused=false;f.manager.close(a.id);assert.equal(f.window.webContents.focused,true);
+});
 test('each session has one secure retained WebContentsView; activation never destroys another tab', async()=>{
   const f=fixture();await f.service.selectThread('a');const a=[...f.manager.tabs.values()][0];await f.service.selectThread('b');const b=[...f.manager.tabs.values()][1];
   assert.equal(a.view.visible,false);assert.equal(b.view.visible,true);
