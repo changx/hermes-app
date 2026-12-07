@@ -227,8 +227,9 @@ const registerDesktopApi = (): void => {
     const choices = groupChoices(state, unread);
     // macOS pop-up button style: the checked group opens over the switcher at the sidebar's bottom.
     Menu.buildFromTemplate([
-      ...choices.map(choice => ({ label: choice.unread ? `${choice.name}  ●` : choice.name, type: 'radio' as const, checked: choice.active,
-        enabled: !state.unavailable, click: () => choose(choice.id) })),
+      // The accelerators are shown only; tab-manager.ts handles Cmd+1 to Cmd+9.
+      ...choices.map((choice, index) => ({ label: choice.unread ? `${choice.name}  ●` : choice.name, type: 'radio' as const, checked: choice.active,
+        enabled: !state.unavailable, accelerator: index < 9 ? `CmdOrCtrl+${index + 1}` : undefined, registerAccelerator: false, click: () => choose(choice.id) })),
       { type: 'separator' as const },
       { label: 'Edit Groups…', click: () => settingsWindow.open('groups') },
     ]).popup({ window: mainWindow, ...menuPosition(x, y), positioningItem: Math.max(0, choices.findIndex(choice => choice.active)) });

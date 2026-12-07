@@ -25,7 +25,7 @@ function fixture() {
     closeSessionPage(id){closed.push(id);manager.sync(snapshot);},
     hasConnection(key){return !!key && key===snapshot.connectionKey;}, connectionForChannel(){return snapshot.connectionKey;},
     connectionForAutomation(id){if(id.startsWith('gone:'))throw new Error('Connection unavailable');return snapshot.connectionKey;},
-    activeGroupId(){return null;}, visibleConnectionKeys(){return new Set([snapshot.connectionKey]);} };
+    activeGroupId(){return null;}, visibleConnectionKeys(){return new Set([snapshot.connectionKey]);}, selectGroupAt(){return false;} };
   const manager = new DesktopTabManager(window, service, '/app/main', ()=>{});
   return {manager,service,snapshot,views,closed,window};
 }
@@ -45,9 +45,11 @@ function groupFixture() {
     hasConnection(key){return key==='w'||key==='h';}, connectionForChannel(id){return id?keyOf(id):snapshot.connectionKey;},
     activeGroupId(){return groups.active;}, visibleConnectionKeys(){return new Set(groups.active===null?['w','h']:groups.active==='gw'?['w']:['h']);},
     // Switching groups: the service selection moves to a connection of the new group, like DesktopConnections.current().
-    setGroup(id){groups.active=id;if(snapshot.selectedThreadId&&!this.visibleConnectionKeys().has(keyOf(snapshot.selectedThreadId)))snapshot.selectedThreadId=undefined;manager.sync(snapshot);} };
+    setGroup(id){groups.active=id;if(snapshot.selectedThreadId&&!this.visibleConnectionKeys().has(keyOf(snapshot.selectedThreadId)))snapshot.selectedThreadId=undefined;manager.sync(snapshot);},
+    // Like DesktopConnections.selectGroupAt: 0 is All, then Work and Home.
+    selectGroupAt(index){const ids=[null,'gw','gh'];if(index>=ids.length)return false;this.setGroup(ids[index]);return true;} };
   const manager = new DesktopTabManager(window, service, '/app/main', ()=>{});
-  return {manager,service,snapshot,selected};
+  return {manager,service,snapshot,selected,window};
 }
 test('connection groups: the tab strip and lists show the active group; each group gets its last tab back', async()=>{
   const f=groupFixture();await f.service.selectThread('a');await f.service.selectThread('b');
@@ -73,6 +75,20 @@ test('connection groups: the tab strip and lists show the active group; each gro
   assert.equal(f.manager.activeTabId,a.id);assert.deepEqual(f.manager.snapshot().tabs.map(t=>t.threadId),['a']);
   // All shows every tab again.
   f.service.setGroup(null);assert.equal(f.manager.snapshot().tabs.length,3);assert.equal(f.manager.snapshot().channels.length,2);
+});
+test('connection groups: Cmd+1 shows All and Cmd+2 to Cmd+9 show the groups from every page', async()=>{
+  const f=groupFixture();await f.service.selectThread('a');await f.service.selectThread('b');
+  const [a]=[...f.manager.tabs.values()];
+  const press=(contents,input)=>{const event={prevented:false,preventDefault(){this.prevented=true;}};contents.emit('before-input-event',event,{type:'keyDown',...input});return event.prevented;};
+  assert.equal(press(f.window.webContents,{meta:true,key:'2'}),true);assert.deepEqual(f.manager.snapshot().tabs.map(t=>t.threadId),['a']);
+  assert.equal(press(a.view.webContents,{control:true,key:'3'}),true,'a Session page switches too');assert.deepEqual(f.manager.snapshot().tabs.map(t=>t.threadId),['b']);
+  assert.equal(press(a.view.webContents,{meta:true,key:'1'}),true);assert.equal(f.manager.snapshot().tabs.length,2);
+  // No group at that position, Shift, Option or no modifier: the key stays with the page.
+  assert.equal(press(f.window.webContents,{meta:true,key:'4'}),false);
+  assert.equal(press(f.window.webContents,{meta:true,shift:true,key:'2'}),false);
+  assert.equal(press(f.window.webContents,{meta:true,alt:true,key:'2'}),false);
+  assert.equal(press(f.window.webContents,{key:'2'}),false);
+  assert.equal(f.manager.snapshot().tabs.length,2);
 });
 test('each session has one secure retained WebContentsView; activation never destroys another tab', async()=>{
   const f=fixture();await f.service.selectThread('a');const a=[...f.manager.tabs.values()][0];await f.service.selectThread('b');const b=[...f.manager.tabs.values()][1];
@@ -203,7 +219,7 @@ function sideFixture() {
     deactivateThread(){snapshot.selectedThreadId=undefined;manager.sync(snapshot);}, closeSessionPage(id){closed.push(id);},
     openMessage(id, ref){focus.push([id,ref]);return Promise.resolve();}, sideReplyText(id, ref){return id==='s1'&&ref===9?'From side chat [Side: one](hermesapp://session/s1):\n\nResult':undefined;},
     hasConnection(key){return !!key && key===snapshot.connectionKey;}, connectionForChannel(){return snapshot.connectionKey;}, connectionForAutomation(){return snapshot.connectionKey;},
-    activeGroupId(){return null;}, visibleConnectionKeys(){return new Set([snapshot.connectionKey]);} };
+    activeGroupId(){return null;}, visibleConnectionKeys(){return new Set([snapshot.connectionKey]);}, selectGroupAt(){return false;} };
   const manager = new DesktopTabManager(window, service, '/app/main', ()=>{}, browser);
   manager.setBounds({x:280,y:48,width:600,height:772,visible:true});
   return {manager,service,snapshot,views,closed,opened,focus,browser,window};

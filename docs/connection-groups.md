@@ -59,6 +59,7 @@ Settings always lists every connection.
 ### Desktop
 
 - The switcher is the footer of the left sidebar (Jamie, 2026-11-16). It stays at the bottom edge and does not scroll with the lists. It shows the active group's name and a chevron. It is only as wide as the group name; the Settings gear sits at the right end of the same footer (see [desktop-tabs.md](desktop-tabs.md#settings-in-the-sidebar-footer)). A click opens a native menu: All, each group (the active one is checked), then **Edit Groups…**, which opens Settings > Groups. On macOS the checked group opens over the switcher, like a pop-up button.
+- Shortcut (Jamie, 2026-12-06): ⌘1 shows All. ⌘2 to ⌘9 show groups 1 to 8, in menu order. The menu shows these shortcuts next to the names. The keys work from the sidebar, tab pages and side chat panels. With no groups, or no group at that position, the key does nothing and stays with the page.
 - **Settings > Connections > Groups**: add, rename and delete groups; choose the group of each connection.
 - Tabs: the tab strip, ⌘Tab and the tab menu (Close Tabs to the Right, Close Other Tabs) use only the active group's tabs. Hidden tabs stay open with their page, scroll position and draft.
 - Each group remembers its last active tab. When the user switches back, that tab becomes active again.
@@ -82,7 +83,8 @@ Settings always lists every connection.
 - Desktop main:
   - `connection-index.ts`: `ConnectionGroupStore` (save, read back, compare).
   - `connections.ts`: group state and changes. `current()` prefers a connection of the active group. `visibleConnectionKeys()` and `activeGroupId()` for the tab manager. Automations, message search and file search ask only the active group's connections. The snapshot carries `connectionGroups` (with `unread` slot IDs) and each connection's `groupId`.
-  - `tab-manager.ts`: narrows `channels`, `threads` and `connections` of the main window, and `channels` and `threads` of tab pages (a tab keeps its own connection). Hides other groups' tabs and restores each group's last tab.
+  - `connections.ts`: `selectGroupAt(index)` for the shortcut; 0 is All.
+  - `tab-manager.ts`: handles ⌘1 to ⌘9. Narrows `channels`, `threads` and `connections` of the main window, and `channels` and `threads` of tab pages (a tab keeps its own connection). Hides other groups' tabs and restores each group's last tab.
   - `index.ts`: `desktop:add-group`, `desktop:rename-group`, `desktop:remove-group`, `desktop:assign-group` (Settings window only) and `desktop:group-menu` (main window only).
 - Desktop renderer: `GroupSwitch` in `navigation-panel.tsx`, placed by `native-workspace.tsx` below the sidebar's scrolling lists; `group-settings.tsx`; Settings page `groups`.
 - Mobile: `connectionGroupStore.ts`; group state and `shownConnections` in `connections.tsx`; `GroupSwitch.tsx` in `TabHeader`; `GroupSettings.tsx` with routes `/settings/groups` and `/settings/group?group=<id>`.

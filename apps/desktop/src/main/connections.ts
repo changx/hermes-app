@@ -241,6 +241,15 @@ export class DesktopConnections {
     return this.changeGroups(state => { if (!this.accounts.has(id)) throw new Error('Connection unavailable'); return assignConnection(state, id, group); });
   }
   setActiveGroup(id: string | null): Promise<void> { return this.changeGroups(state => setActiveGroup(state, id)); }
+  /**
+   * Group shortcut (Cmd+1 to Cmd+9): position 0 is All, then the groups in menu order.
+   * Returns false when this device has no groups or no group at that position, so the key stays with the page.
+   */
+  selectGroupAt(index: number): boolean {
+    if (!this.groups.groups.length || index < 0 || index > this.groups.groups.length) return false;
+    void this.setActiveGroup(index === 0 ? null : this.groups.groups[index - 1].id).catch(() => {});
+    return true;
+  }
   /** Shows the group of a connection, so a link or notification never opens a hidden Session. */
   revealConnection(connectionKey: string): Promise<void> {
     const account = [...this.accounts.values()].find(a => a.service.status().connectionKey === connectionKey);

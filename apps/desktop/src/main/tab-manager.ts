@@ -96,6 +96,10 @@ export class DesktopTabManager {
         if (this.find(contents, action)) event.preventDefault();
         return;
       }
+      // Cmd+1 shows All; Cmd+2 to Cmd+9 show the connection groups in menu order (docs/connection-groups.md).
+      if (/^[1-9]$/.test(key) && !input.shift && this.service.selectGroupAt(Number(key) - 1)) {
+        event.preventDefault(); return;
+      }
       if ((key === 't' || key === 'n') && this.service.snapshot().phase === 'connected') {
         event.preventDefault(); const tab = this.sender(contents), snapshot = this.snapshot(contents);
         this.newTab(tab?.initialChannelId ?? snapshot.selectedChannelId); return;
