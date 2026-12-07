@@ -12,6 +12,8 @@ Branch `feat/connection-groups`, merged to main as `c4092d1` on 2026-11-16 (Jami
 
 - Desktop v0.1.161 (group shortcut ⌘1 to ⌘9, 2026-12-06, Jamie: "合并发布"): feature commit `64a5856`, release commit `33aa4c3`, tag `v0.1.161`, built on the Mac mini. Mac mini check: 280 pass, 0 fail. `npm audit`: 0 vulnerabilities. App and DMG: `spctl` `source=Notarized Developer ID`. GitHub Release v0.1.161 has the DMG and its `.sha256`. The update feed for 0.1.160 offers 0.1.161 (`sha256 33b6f969…`, 134,300,360 bytes); the feed for 0.1.161 answers 204; the zip answers 206 for a range request. No mobile, plugin or Gateway change. Not yet checked on a Mac.
 
+- Desktop v0.1.162 (focus in a group without tabs, 2026-12-06, Jamie: "合并发布"): fix commit `c3bc8df`, release commit `dd84735`, tag `v0.1.162`, built on the Mac mini. Mac mini check: 281 pass, 0 fail. `npm audit`: 0 vulnerabilities. `spctl`: `source=Notarized Developer ID`. GitHub Release v0.1.162 has the DMG and its `.sha256`. The update feed for 0.1.161 offers 0.1.162 (`sha256 b571fc8d…`, 134,300,442 bytes); the feed for 0.1.162 answers 204; the zip answers 206 for a range request. No mobile, plugin or Gateway change. Not yet checked on a Mac.
+
 ## Requirement (Jamie, 2026-11-16)
 
 - Keep Sessions and Projects of different connections apart, for example work and home. Today the sidebar mixes them.
