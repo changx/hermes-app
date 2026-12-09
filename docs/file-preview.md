@@ -79,7 +79,7 @@ Jamie confirmed (2026-10-28): an HTML file that the Agent delivers opens as a we
 ## Not included
 
 - PDF and Office rendering on Android.
-- Desktop in-app preview above 10 MiB. Attachments can be up to 100 MiB ([Attachment size](attachment-size.md)); larger files use Save or Open on desktop. On the phone they download to a file and video/audio/images/PDF open; text above 10 MiB shows a too-large notice.
+- Desktop in-app preview above 10 MiB, except video and audio (see "Large video and audio on desktop" below). Attachments can be up to 100 MiB ([Attachment size](attachment-size.md)); larger files use Save or Open on desktop. On the phone they download to a file and video/audio/images/PDF open; text above 10 MiB shows a too-large notice.
 - Archive browsing and editing.
 - Desktop Channel Files (the desktop has no Channel Files page).
 
@@ -154,3 +154,24 @@ Fix (`apps/desktop/src/renderer/message-content.tsx`, `mermaid-engine.ts`, `styl
 Verification: new `tests/mermaid-diagram.test.mjs` renders flowchart, sequence, small graph and state diagrams in Chromium under the app CSP. It checks no black shapes, labels inside their shapes, edge lines with arrowheads, natural size and no code-block wrapper. It fails on the old code and passes on the new code. The Electron preview test also checks the natural size and no black shapes. A manual check of flowchart, sequence, class, state, ER, pie and gantt diagrams, with and without the strict CSP, found no black shapes and no labels outside their shapes. `desktop:check`: 256/256.
 
 Release v0.1.112 (2026-10-26, authorized by Jamie: "合并发布"), covering "document typography" and "Mermaid diagrams" above: `main` fast-forwarded `0306f4c..27506ba`, tag `v0.1.112`, tag run 40424174443 succeeded (256 tests, 198 pass, 0 fail, 58 skipped; audit 0). Release `Hermes-0.1.112-macOS-arm64.zip`: checksum OK, Info.plist 0.1.112; the 9 ASAR `dist/` `.js`/`.cjs`/`.css` files are byte-identical to the local build. Desktop only: Expo, plugin and Gateway not touched. Rollback: `v0.1.111`. Mac visual check of Markdown and Mermaid previews still open.
+
+## Large video and audio on desktop (2026-12-08)
+
+Report (Jamie): files above 10 MB cannot be previewed on desktop. Videos above 10 MB are common.
+
+Cause: the desktop preview downloaded the whole file into main-process memory and served it from there. `MAX_PREVIEW_BYTES` (10 MiB) bounded that memory. When attachments went to 100 MiB, the preview limit stayed at 10 MiB for every type. The phone was not affected: it plays video and audio from a downloaded file.
+
+Change (desktop only; plugin and server unchanged):
+
+- Video and audio above 10 MiB, up to the 2 GiB attachment limit, stream into a private cache file (`MediaFile`, `apps/desktop/src/main/media-file.ts`). The folder is `<temp>/Hermes/preview-media`.
+- The `hermes-preview:` page reads the cache file with `Range` while the download continues. A read of bytes that have not arrived waits for them. Playback starts when the start of the file is on disk (MP4 with `moov` first). Seeking forward waits for that part. The video's own progress bar shows the downloaded part.
+- Single-file preview, the gallery and local files in the new-chat composer use it. A local file plays in place and is never deleted.
+- Closing or replacing a preview stops its download and deletes its cache file. The gallery keeps at most 4 media cache files (least recently used go first). At start, the app deletes cache files that an earlier run left behind.
+- Text, Markdown, HTML, PDF and images keep the 10 MiB in-memory limit. Files of these types above 10 MiB still use Save or Open externally.
+
+Verification:
+
+- `tests/media-file.test.mjs`: reads during the download, `Range` and 416, closing stops the download and deletes the file, a failed or short download fails its reads, local files stay, size rule (video/audio up to 2 GiB, other types up to 10 MiB), old cache files are removed.
+- `tests/large-media-preview-native.test.mjs` (Electron/Xvfb): a 12 MiB MP4 single preview gets its metadata before the download ends, plays and seeks. It is not read into memory. The gallery shows it as a slide and still leaves out an 11 MiB PDF. Replacing and closing the preview delete the cache file. The test fails on the old code.
+- Not yet done: Mac check with a real large video. Linux Electron results do not prove macOS behaviour.
+

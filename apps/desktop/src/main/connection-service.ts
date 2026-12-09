@@ -3,6 +3,7 @@ import { DEVICE_NOT_BOUND_MESSAGE, isDeviceNotBoundError } from '../../../../pac
 import { externalActionFailure, externalFileFailure } from '@hermes-app/client';
 import { randomBytes, randomUUID } from "node:crypto";
 import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput } from '../shared/attachment-input';
+import { MediaFile, mediaCacheFolder, previewableSize } from './media-file';
 import { open, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { app, dialog, shell } from "electron";
@@ -1563,11 +1564,17 @@ export class DesktopConnectionService {
     await this.client?.deleteUnattached(attachment.thread_id, attachment.id);
   }
 
-  async attachmentPreview(attachmentId: string, threadId: string): Promise<import('../shared/browser-policy').PreviewDocument> {
+  /** In memory up to MAX_PREVIEW_BYTES. Larger video and audio stream into a cache file (MediaFile); the caller disposes it. */
+  async attachmentPreview(attachmentId: string, threadId: string): Promise<import('../shared/browser-policy').PreviewDocument | MediaFile> {
     const client = this.requireClient();
     const attachment = await client.getAttachment(threadId, attachmentId);
     if (!attachment || attachment.id !== attachmentId || attachment.thread_id !== threadId || attachment.state !== 'available'
-      || !attachment.size || attachment.size > MAX_PREVIEW_BYTES || this.client !== client) throw new Error('The file is unavailable.');
+      || !attachment.size || !previewableSize(attachment.name, attachment.mime, attachment.size) || this.client !== client) throw new Error('The file is unavailable.');
+    if (attachment.size > MAX_PREVIEW_BYTES) {
+      const size = attachment.size;
+      return MediaFile.download(attachment.name ?? 'Attachment', attachment.mime ?? 'application/octet-stream', size, mediaCacheFolder(),
+        (destination, signal, progress) => client.downloadFile(threadId, attachmentId, destination, signal, received => progress(received)));
+    }
     const bytes = await client.download(threadId, attachmentId);
     if (this.client !== client || !client.isThreadAvailable(threadId) || bytes.byteLength !== attachment.size) throw new Error('The file is unavailable.');
     return { name: attachment.name ?? 'Attachment', mime: attachment.mime ?? 'application/octet-stream', bytes };
@@ -1585,7 +1592,7 @@ export class DesktopConnectionService {
     const client = this.requireClient(), seen = new Set<string>(), items: Array<{ id: string; name: string; mime: string }> = [];
     for (const id of ids) {
       const item = client.attachments.get(id);
-      if (!item || seen.has(id) || item.thread_id !== threadId || item.state !== 'available' || !item.size || item.size > MAX_PREVIEW_BYTES
+      if (!item || seen.has(id) || item.thread_id !== threadId || item.state !== 'available' || !item.size || !previewableSize(item.name, item.mime, item.size)
         || attachmentPageUrl(this.connection?.baseUrl, item)) continue;
       seen.add(id); items.push({ id, name: item.name ?? 'Attachment', mime: item.mime ?? 'application/octet-stream' });
     }

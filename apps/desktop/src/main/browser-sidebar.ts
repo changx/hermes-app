@@ -6,6 +6,7 @@ import type { DesktopBrowserMode, DesktopBrowserState, DesktopSnapshot } from '.
 import { snapshotDelta } from '../shared/snapshot-delta';
 import { browserUrl, chromeUserAgent, GALLERY_PATH, galleryItemPath, galleryPage, pdfExtension, pdfViewerResource, PREVIEW_ASSET_PATH, previewAssetType, previewResponse, unavailableResponse, type GalleryEntry, type PreviewDocument } from '../shared/browser-policy';
 import { isSystemBrowserUrl, opensInSystemBrowser } from './security';
+import { MediaFile } from './media-file';
 import { httpAuthChallenge, httpAuthKey, type HttpAuthChallenge, type HttpCredentials } from './http-auth-window';
 
 // The app's own preview files (Markdown renderer, KaTeX, styles) next to the main bundle.
@@ -21,9 +22,24 @@ import { BrowserControlError, blockedSubresource, clientHints, CONTROL_TEXT, Inp
 type Bounds = { x: number; y: number; width: number; height: number; visible: boolean };
 /** Gallery items download when their slide comes near and stay in memory up to this size (least recently used go first). */
 const GALLERY_CACHE_BYTES = 64 * 1024 * 1024;
-type GalleryState = { entries: readonly GalleryEntry[]; start: number; load: (index: number) => Promise<PreviewDocument | undefined>; cache: Map<number, PreviewDocument>; pending: Map<number, Promise<PreviewDocument | undefined>>; bytes: number };
-type PreviewState = { host: string; file?: PreviewDocument; gallery?: GalleryState; resolve?: (name: string) => Promise<PreviewDocument | undefined>; resources: Map<string, PreviewDocument>; pending: Map<string, Promise<PreviewDocument | undefined>>; size: number };
-async function galleryItem(gallery: GalleryState, index: number): Promise<PreviewDocument | undefined> {
+/** Streamed video and audio files a gallery keeps on disk (least recently used go first). */
+const GALLERY_MEDIA_FILES = 4;
+/** In memory (PreviewDocument), or video/audio streamed from a file on disk (MediaFile). */
+type PreviewItem = PreviewDocument | MediaFile;
+type GalleryState = { entries: readonly GalleryEntry[]; start: number; load: (index: number) => Promise<PreviewItem | undefined>; cache: Map<number, PreviewItem>; pending: Map<number, Promise<PreviewItem | undefined>>; bytes: number };
+type PreviewState = { host: string; file?: PreviewItem; gallery?: GalleryState; resolve?: (name: string) => Promise<PreviewItem | undefined>; resources: Map<string, PreviewItem>; pending: Map<string, Promise<PreviewItem | undefined>>; size: number; closed?: boolean };
+const memoryBytes = (item: PreviewItem) => item instanceof MediaFile ? 0 : item.bytes.byteLength;
+const release = (item: PreviewItem | undefined) => { if (item instanceof MediaFile) item.dispose(); };
+const itemResponse = (item: PreviewItem, rawAsset: boolean, range: string | null) => item instanceof MediaFile ? item.response(range) : previewResponse(item, rawAsset, range);
+/** Ends a preview: stops its downloads and deletes its media cache files. */
+function closePreview(doc: PreviewState | undefined): void {
+  if (!doc || doc.closed) return;
+  doc.closed = true; release(doc.file);
+  for (const item of doc.gallery?.cache.values() ?? []) release(item);
+  for (const item of doc.resources.values()) release(item);
+  doc.gallery?.cache.clear(); doc.resources.clear();
+}
+async function galleryItem(doc: PreviewState, gallery: GalleryState, index: number): Promise<PreviewItem | undefined> {
   const hit = gallery.cache.get(index);
   if (hit) { gallery.cache.delete(index); gallery.cache.set(index, hit); return hit; }
   let pending = gallery.pending.get(index);
@@ -32,14 +48,19 @@ async function galleryItem(gallery: GalleryState, index: number): Promise<Previe
     gallery.pending.set(index, pending);
   }
   const file = await pending;
+  if (file && doc.closed) { release(file); return undefined; }
   if (file && !gallery.cache.has(index)) {
-    gallery.cache.set(index, file); gallery.bytes += file.bytes.byteLength;
+    gallery.cache.set(index, file); gallery.bytes += memoryBytes(file);
+    let media = [...gallery.cache.values()].filter(item => item instanceof MediaFile).length;
     for (const [key, value] of gallery.cache) {
-      if (gallery.bytes <= GALLERY_CACHE_BYTES) break;
-      if (key !== index) { gallery.cache.delete(key); gallery.bytes -= value.bytes.byteLength; }
+      if (gallery.bytes <= GALLERY_CACHE_BYTES && media <= GALLERY_MEDIA_FILES) break;
+      if (key === index) continue;
+      if (value instanceof MediaFile) { if (media <= GALLERY_MEDIA_FILES) continue; media--; value.dispose(); }
+      else if (gallery.bytes <= GALLERY_CACHE_BYTES) continue;
+      gallery.cache.delete(key); gallery.bytes -= memoryBytes(value);
     }
   }
-  return file;
+  return gallery.cache.get(index) ?? file;
 }
 type Pane = {
   id: string; view: WebContentsView; state: DesktopBrowserState; document?: PreviewState; generation: number; previewRequest: number; partition: string;
@@ -349,11 +370,11 @@ export class DesktopBrowserSidebar {
           const entry = gallery.entries[item.index];
           if (!entry) return new Response('Not found', { status: 404 });
           if (name === entry.name) {
-            const file = await galleryItem(gallery, item.index);
+            const file = await galleryItem(doc, gallery, item.index);
             if (pane.document !== doc) return new Response('Preview unavailable', { status: 404 });
-            try { return file ? previewResponse(file, false, request.headers.get('range')) : unavailableResponse(); } catch { return unavailableResponse(); }
+            try { return file ? itemResponse(file, false, request.headers.get('range')) : unavailableResponse(); } catch { return unavailableResponse(); }
           }
-        } else if (doc.file && name === doc.file.name) return previewResponse(doc.file, false, request.headers.get('range'));
+        } else if (doc.file && name === doc.file.name) return itemResponse(doc.file, false, request.headers.get('range'));
         let resource = doc.resources.get(name);
         if (!resource && doc.resolve) {
           let pending = doc.pending.get(name);
@@ -361,16 +382,16 @@ export class DesktopBrowserSidebar {
             if (doc.resources.size + doc.pending.size >= 8) return new Response('Too many resources', { status: 413 });
             pending = doc.resolve(name); doc.pending.set(name, pending);
           }
-          let result: PreviewDocument | undefined;
+          let result: PreviewItem | undefined;
           try { result = await pending; } finally { doc.pending.delete(name); }
-          if (pane.document !== doc) return new Response('Preview unavailable', { status: 404 });
+          if (pane.document !== doc || doc.closed) { release(result); return new Response('Preview unavailable', { status: 404 }); }
           if (result && !doc.resources.has(name)) {
-            if (doc.size + result.bytes.byteLength > 30 * 1024 * 1024) return new Response('Preview too large', { status: 413 });
-            doc.size += result.bytes.byteLength; doc.resources.set(name, result);
-          }
+            if (doc.size + memoryBytes(result) > 30 * 1024 * 1024) { release(result); return new Response('Preview too large', { status: 413 }); }
+            doc.size += memoryBytes(result); doc.resources.set(name, result);
+          } else if (result !== doc.resources.get(name)) release(result);
           resource = doc.resources.get(name);
         }
-        return resource ? previewResponse(resource, true, request.headers.get('range')) : new Response('Not found', { status: 404 });
+        return resource ? itemResponse(resource, true, request.headers.get('range')) : new Response('Not found', { status: 404 });
       } catch { return new Response('Preview unavailable', { status: 404 }); }
     });
     return state;
@@ -442,17 +463,21 @@ export class DesktopBrowserSidebar {
     try { await pane.view.webContents.loadURL(url); }
     catch { if (this.panes.get(id) === pane && pane.generation === generation) this.update(id, { loading: false, error: 'The page could not be loaded. Check the address or reload.' }); }
   }
-  async document(id: string, file: PreviewDocument, resolve?: (name: string) => Promise<PreviewDocument | undefined>): Promise<void> {
-    previewResponse(file); // Validate before allocating the browser.
+  /** One file. A MediaFile belongs to the preview from here on: closing or replacing the preview disposes it. */
+  async document(id: string, file: PreviewItem, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
+    try { if (!(file instanceof MediaFile)) previewResponse(file); /* Validate before allocating the browser. */ } catch (error) { release(file); throw error; }
+    if (this.closed) { release(file); throw new Error('Browser is closed'); }
     const pane = this.create(id);
-    pane.document = { host: randomUUID(), file, resolve, resources: new Map(), pending: new Map(), size: file.bytes.byteLength };
+    closePreview(pane.document);
+    pane.document = { host: randomUUID(), file, resolve, resources: new Map(), pending: new Map(), size: memoryBytes(file) };
     this.update(id, { title: file.name, url: '', error: undefined });
     await this.navigate(id, `hermes-preview://${pane.document.host}/${encodeURIComponent(file.name)}`, true);
   }
   /** Several attachments side by side; `load` downloads one when its slide comes near. */
-  async gallery(id: string, entries: readonly GalleryEntry[], start: number, load: (index: number) => Promise<PreviewDocument | undefined>, resolve?: (name: string) => Promise<PreviewDocument | undefined>): Promise<void> {
+  async gallery(id: string, entries: readonly GalleryEntry[], start: number, load: (index: number) => Promise<PreviewItem | undefined>, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
     if (!entries.length || !entries[start]) throw new Error('Nothing to preview.');
     const pane = this.create(id);
+    closePreview(pane.document);
     pane.document = { host: randomUUID(), gallery: { entries: [...entries], start, load, cache: new Map(), pending: new Map(), bytes: 0 }, resolve, resources: new Map(), pending: new Map(), size: 0 };
     this.update(id, { title: entries[start].name, url: '', error: undefined });
     await this.navigate(id, `hermes-preview://${pane.document.host}${GALLERY_PATH}`, true);
@@ -492,7 +517,7 @@ export class DesktopBrowserSidebar {
   }
   remove(id: string): void {
     const pane = this.panes.get(id); if (!pane) return;
-    this.panes.delete(id); pane.document = undefined; sessions.get(pane.partition)?.panes.delete(pane);
+    this.panes.delete(id); closePreview(pane.document); pane.document = undefined; sessions.get(pane.partition)?.panes.delete(pane);
     this.endControl(pane); this.failRequests(pane, 'The browser closed.');
     this.closeWindow(pane, false);
     if (!this.window.isDestroyed()) this.window.contentView.removeChildView(pane.view);

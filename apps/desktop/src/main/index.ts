@@ -9,6 +9,9 @@ import type { DesktopMcpResult } from '../shared/desktop-api';
 import { BrowserControlError, MAC_ACTION, MCP_ACTION } from '../shared/browser-control';
 import { hostname } from 'node:os';
 import { localPreview } from './local-preview';
+import { clearMediaCache, MediaFile, mediaCacheFolder } from './media-file';
+/** A preview that nobody shows any more: stop its media download and delete the cache file. */
+const discardPreview = (file: unknown): undefined => { if (file instanceof MediaFile) file.dispose(); return undefined; };
 import { browserUrl } from '../shared/browser-policy';
 import { parseSessionLink } from "../../../../packages/client/src/sessionLinks";
 import { validateLabels, labelTimestamp } from '../../../../packages/client/src/sessionLabels';
@@ -321,7 +324,7 @@ const registerDesktopApi = (): void => {
       const matches = assets.filter(item => item.name === name);
       if (!current() || matches.length !== 1) return undefined;
       const resource = await service.attachmentPreview(matches[0].id, thread);
-      return current() ? resource : undefined;
+      return current() ? resource : discardPreview(resource);
     };
     // Several attachments: a gallery of all of them, opened at the chosen one.
     const items = ids.length > 1 ? service.previewItems(thread, ids) : [];
@@ -332,14 +335,14 @@ const registerDesktopApi = (): void => {
       return browser?.gallery(tab.id, items, start, async index => {
         if (!current()) return undefined;
         const file = await service.attachmentPreview(items[index].id, thread);
-        return current() ? file : undefined;
+        return current() ? file : discardPreview(file);
       }, sibling(service.previewResources(thread)));
     }
     const request = browser?.startPreview(tab.id);
     let file;
     try { file = await service.attachmentPreview(attachmentId, thread); } catch (error) { request?.failed(); throw error; }
-    if (!current() || !request?.current()) return;
-    return browser?.document(tab.id, file, sibling(service.previewResources(thread)));
+    if (!current() || !request?.current() || !browser) { discardPreview(file); return; }
+    return browser.document(tab.id, file, sibling(service.previewResources(thread)));
   });
   handle('desktop:preview-local-file', async (event, input: unknown) => {
     const tab = browserTab(event);
@@ -347,8 +350,8 @@ const registerDesktopApi = (): void => {
     const request = browser?.startPreview(tab.id);
     let file;
     try { file = await localPreview(input); } catch (error) { request?.failed(); throw error; }
-    if (tabs?.tabs.get(tab.id) !== tab || tab.kind !== 'new' || !request?.current()) return;
-    return browser?.document(tab.id, file);
+    if (tabs?.tabs.get(tab.id) !== tab || tab.kind !== 'new' || !request?.current() || !browser) { discardPreview(file); return; }
+    return browser.document(tab.id, file);
   });
   handle('desktop:new-tab', (event, channelId: unknown, automation: unknown) => { trustedSender(event); if (automation !== undefined && typeof automation !== 'boolean') throw new Error('Invalid desktop request');
     tabs?.newTab(channelId === undefined ? undefined : text(channelId, 200), automation === true); });
@@ -819,6 +822,8 @@ app.on("open-url", (event, url) => { event.preventDefault(); if (ownsInstance) f
 app.on("second-instance", (_event, argv) => { const url = argv.find(value => value.startsWith("hermesapp:")); if (url) focusSessionLink(url); });
 app.whenReady().then(async () => {
   if (!ownsInstance) return;
+  // Media preview files of an earlier run (crash or forced quit). Only the instance that owns the app clears them.
+  void clearMediaCache(mediaCacheFolder());
   // Installed applications only; do not change OS associations in development.
   if (app.isPackaged) app.setAsDefaultProtocolClient("hermesapp");
   registerDesktopApi();

@@ -1,7 +1,8 @@
 // Message attachment upload limit: the Cloudflare edge in front of the App
 // connections accepts request bodies up to 100 MiB.
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
-// In-app preview (browser sidebar, gallery, image thumbnails) stays at 10 MiB.
+// In-memory preview (browser sidebar, gallery, image thumbnails) stays at 10 MiB.
+// Larger video and audio stream from a cache file (main/media-file.ts), up to MAX_FILE_ATTACHMENT_BYTES.
 export const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
 // Channel workspace files: the server keeps its own 10 MiB file limit.
 export const MAX_WORKSPACE_FILE_BYTES = 10 * 1024 * 1024;
