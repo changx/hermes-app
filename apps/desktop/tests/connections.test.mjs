@@ -50,6 +50,16 @@ test('multi-connection projection isolates equal raw Project/Thread IDs, content
   assert.deepEqual(f.a.calls,[['model-read','a']]);assert.deepEqual(f.b.calls,[['model-read','b']]);
   assert.equal(JSON.stringify(f.workspace.snapshot()).includes('fixture-only-private-token'),false);
 });
+test('a suggested reply names its side chat by the UI ID of its connection',()=>{
+  const f=fixture(),external={source:'telegram',account:'nan',chat_id:'1',chat_kind:'dm',auto_reply:{state:'on',on_command:'/on',off_command:'/off',suggestion:{count:1,thread_id:'th_side0000'}}};
+  for(const c of [f.a.client,f.b.client]){c.threads.get('th_same0000').external=external;c.threads.set('th_side0000',{id:'th_side0000',project_id:'p',title:'side',side_of:{thread_id:'th_same0000',anchor_ref_seq:1}});}
+  f.a.service.listedThreads=new Map(f.a.client.threads);f.b.service.listedThreads=new Map(f.b.client.threads);
+  const threads=f.workspace.snapshot().threads,main=id=>threads.find(t=>t.id===id);
+  assert.equal(main('th_same0000').external.auto_reply.suggestion.thread_id,'th_side0000');
+  assert.equal(main(f.other).external.auto_reply.suggestion.thread_id,'b'.repeat(24)+':th_side0000');
+  for(const t of [main('th_same0000'),main(f.other)]) assert.equal(main(t.external.auto_reply.suggestion.thread_id)?.sideOf?.threadId,t.id);
+  assert.equal(external.auto_reply.suggestion.thread_id,'th_side0000','the service row is not changed');
+});
 test('draft records qualify UI IDs, retain raw IDs on disk and reject another account identity',async()=>{
   const f=fixture(),draft={text:'peer draft',attachments:[]};
   await f.workspace.saveLocalDraft('b'.repeat(24),f.other,draft);

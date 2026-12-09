@@ -110,7 +110,10 @@ export class DesktopConnections {
       channels: snap.channels.map(c => ({ ...c, id: this.encode(account, c.id)!, connectionName: name, connectionKey: snap.connectionKey, supportsThreadModel: snap.supportsThreadModel,
         supportsAutomationEditors: snap.supportsAutomationEditors })),
       threads: snap.threads.map(t => ({ ...t, id: this.encode(account, t.id)!, channelId: this.encode(account, t.channelId)!, supportsSessionLabels: snap.supportsSessionLabels,
-        ...(t.sideOf ? { sideOf: { threadId: this.encode(account, t.sideOf.threadId)!, anchorRefSeq: t.sideOf.anchorRefSeq } } : {}) })),
+        ...(t.sideOf ? { sideOf: { threadId: this.encode(account, t.sideOf.threadId)!, anchorRefSeq: t.sideOf.anchorRefSeq } } : {}),
+        // The suggested-reply entry opens this side chat by its UI ID.
+        ...(t.external?.auto_reply?.suggestion ? { external: { ...t.external, auto_reply: { ...t.external.auto_reply,
+          suggestion: { ...t.external.auto_reply.suggestion, thread_id: this.encode(account, t.external.auto_reply.suggestion.thread_id)! } } } } : {}) })),
       ...(snap.sessionPages ? { sessionPages: snap.sessionPages.map(p => ({ ...p, id: this.encode(account, p.id)! })) } : {}),
     };
   }
