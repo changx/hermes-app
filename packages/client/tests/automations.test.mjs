@@ -88,6 +88,7 @@ test('Automation editing: capabilities, paging, controls and settings Threads', 
   assert.deepEqual(paused.controls, ['resume', 'schedule']);
   await sdk.setAutomationSchedule('j1', 'every day at 9am');
   assert.equal((await sdk.automationEditor('j1')).id, 'th_edit');
+  assert.equal(sdk.threads.get('th_edit')?.project_id, 'p_a', 'the settings Thread enters the directory before the catalogue refresh');
   await sdk.createThread('p_a', 'New automation', 'th_client123', undefined, false, { automationEditor: true });
   const sent = calls.slice(1).map(([method, path, , body]) => [method, path, body]);
   assert.deepEqual(sent.map(([m, p]) => [m, p]), [

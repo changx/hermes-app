@@ -560,9 +560,14 @@ export class HermesClient {
     catch (error) { if (error instanceof HttpError && error.status === 404) return; throw error; }
     if (body.deleted !== true) throw new ProtocolError('automation delete not confirmed');
   }
-  /** The job's settings conversation, created on first use (requires `supportsAutomationEditors`). */
+  /** The job's settings conversation, created on first use (requires `supportsAutomationEditors`).
+   * The server-confirmed row enters the directory at once, so a page can open it before the
+   * catalogue refresh arrives. */
   async automationEditor(id: string): Promise<Thread> {
-    return validThread((await this.call('POST','/v1/automations/'+idPath(id)+'/editor',{})).thread);
+    const seq = ++this.fetchSequence, epoch = this.projectionEpoch;
+    const thread = validThread((await this.call('POST','/v1/automations/'+idPath(id)+'/editor',{})).thread);
+    this.adoptThread(thread, seq, epoch, true);
+    return thread;
   }
   /** One job and the Threads it delivered into, newest first; pass `before` for the next page. */
   async automation(id: string, before?: number, signal?: AbortSignal): Promise<AutomationDetail> {
