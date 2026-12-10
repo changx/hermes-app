@@ -49,3 +49,13 @@ Mounting a batch of 60 of these rows while scrolling up took 70–285 ms on this
 - Mobile `tests/session-entry-composer.test.mjs`: latest rows only, `maintainVisibleContentPosition`, no mount far from the top, new row at the end, batches near the top up to the first row, fill of a short page, short Session, source target. Both tests fail on the previous `ChatTimeline.tsx`.
 
 Not verified: scrolling feel and position keeping on a real iPhone and Mac, keyboard behavior while rows mount, and Android `maintainVisibleContentPosition`.
+
+## Release (2026-12-10, Jamie: "合并发布")
+
+- `main` fast-forwarded to `0d78146`; release commit and tag `v0.1.164` at `c347364`. Clients only: no plugin, core or Gateway change (Gateway PID 2884044 unchanged). Lockfiles unchanged.
+- Expo Go: only `hermes-app-expo.service` restarted (PID 64622 → 1036172). Public iOS and Android manifests return HTTP 200 with SDK 58.0.0. Both launch assets return HTTP 200 and contain `NEAR_TOP_VIEWPORTS`, `TARGET_CONTEXT_ROWS` and `MAINTAIN_POSITION`.
+- iOS (TestFlight install): signed update `a1f65e3e-f2a6-4570-80f5-6b7bd73ece1d`, runtime `b32a4b59…`, commit `c347364`, bundle 13,990,057 bytes. The public manifest returns this id; the bundle contains the markers. It also carries `c5b760c` (automation settings Thread), which was on `main` after the previous update `1fce0f3c`. Installed apps take it at the next cold start.
+- Desktop v0.1.164, built on the Mac mini with `scripts/macmini-desktop-release.sh`: tests 363 (287 pass, 0 fail, 76 skipped), audit 0. notarytool `Accepted`, staple OK, `valid on disk`, `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`, `source=Notarized Developer ID`. GitHub Release has `Hermes-0.1.164-macOS-arm64.dmg` (147,109,171 bytes) and its `.sha256`. Update feed: `0.1.163` → 200 with 0.1.164 (zip sha256 `0ca9ae53…`, 134,303,555 bytes); `0.1.164` → 204.
+- The first release run stopped during packaging when the agent's background-process scope ended. The rerun ran as a transient user unit (`systemd-run --user`) and completed.
+- Rollback: App `git revert 0d78146` and restart Expo only; iOS `publish.mjs rollback --platform ios --runtime b32a4b59c09764da6bb60618bb3513d46fe43d86 --to 1fce0f3c-9bea-4d53-b179-72fd159dd903`; desktop: publish a higher version with the revert (clients do not downgrade).
+- Open: device acceptance on iPhone and Mac (fast scroll up in the reported Thread, keyboard while rows mount, pause length per batch).
