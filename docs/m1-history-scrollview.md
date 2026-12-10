@@ -1,5 +1,7 @@
 # 手机 Session 历史：普通 ScrollView 一次渲染
 
+后续变更：「一次渲染全部行」已由 [timeline-render-window.md](timeline-render-window.md) 取代。数据仍一次读全；页面先挂载最新 60 行，接近顶部时补挂载更早的行。
+
 状态：已实现（候选分支 `refactor/session-scrollview`）；iPhone/Android 真机未验收。
 
 ## 决定

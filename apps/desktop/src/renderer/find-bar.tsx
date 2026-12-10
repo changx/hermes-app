@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { FindAction } from '../shared/desktop-api';
+import { showAllRows } from './timeline-window';
 
 /**
  * Find in page for the app's own tab pages. The matches are painted with the CSS Custom Highlight API,
@@ -108,6 +110,8 @@ export function FindBar() {
   // Opens the bar with `text`, or with the last query (searched again: the page may have changed).
   const show = useCallback((text?: string) => {
     if (!state.current.open) restore.current = document.activeElement;
+    // Find searches mounted text: mount every timeline row first (docs/timeline-render-window.md).
+    flushSync(showAllRows);
     const next = text ?? state.current.query;
     setOpen(true); setQuery(next); setFocusRequest(value => value + 1);
     if (next) run(next, text === undefined ? state.current.current : 0, true);

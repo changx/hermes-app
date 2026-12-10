@@ -1,5 +1,7 @@
 # Complete Session loading
 
+The complete load stays. Since [timeline-render-window.md](timeline-render-window.md), a page mounts only the latest rows of the loaded history and mounts earlier rows as the reader scrolls up.
+
 ## Current confirmed behavior and isolated candidate
 
 Opening an existing Session now loads its complete original visible timeline with one `GET /v1/threads/{id}/messages?full=true` request. There is no initial recent/around page and no pagination fallback. Normal entry remains at the latest message. Source entry uses the same complete response and locates the exact reference; a missing source fails instead of opening the latest message.

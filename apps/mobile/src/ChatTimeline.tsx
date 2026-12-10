@@ -22,6 +22,7 @@ import { SuggestionButton } from './SuggestionButton';
 import { useMemberMentions, type LoadMentionMembers } from './MemberMentions';
 import { reuseWorkViews, workGroups, workIsExpanded, type WorkChoice, type WorkGroupView } from '../../../packages/client/src/workPresentation';
 import { hasRunningReceipt } from './receiptState';
+import { earlierStart, nearTop, targetStart, windowStart, type TimelineWindow } from '../../../packages/client/src/timelineWindow';
 import { chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from '../../../packages/client/src/chatPresentation';
 import { failedMessageId, confirmFailedMessageDelete } from './failedMessageActions';
 import { MessageCopyButton, MessageToolbar, SideMark, type MessageActions, type SideChatRow } from './MessageToolbar';
@@ -143,6 +144,8 @@ interface Props {
 }
 /** The input keeps one tree position; the accessory places it in a ComposerCard. */
 export type ComposerParts = { input: React.ReactNode; send: React.ReactNode; expanded: boolean; onPressField: () => void };
+const rowKey = (row: TimelineRow) => row.key;
+const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
 export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatTimeline(props, ref) {
   const { rows, position } = props;
   const { scale } = useFontSize();
@@ -233,8 +236,32 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
     requestAnimationFrame(() => view.measureInWindow((_x: number, y: number, _width: number, height: number) => keyboardTrace(kind, { ...values, dockY: y, dockBottom: y + height })));
   }, [libraryKeyboard]);
 
-  // One plain native ScrollView renders the complete transcript. No list
-  // virtualization: every row stays mounted, so positions are real layout.
+  // One plain native ScrollView, no list virtualization. Render window
+  // (docs/timeline-render-window.md): the page mounts the latest rows, then
+  // earlier batches near the top; mounted rows stay mounted.
+  const [mounted, setMounted] = useState<TimelineWindow>({ thread: '' });
+  const lastStart = useRef(0);
+  const start = windowStart(rows, rowKey, mounted, props.threadId, lastStart.current);
+  lastStart.current = start;
+  const startRef = useRef(start);
+  startRef.current = start;
+  // Native position keeping for rows mounted above the reader. It stays on once
+  // this page has had unmounted rows, so the last batch is kept in place too.
+  const windowed = useRef(false);
+  if (start > 0) windowed.current = true;
+  // Pin the first mounted row, so new rows at the end do not move the start.
+  useEffect(() => { if (rows.length && (mounted.thread !== props.threadId || mounted.id === undefined)) setMounted({ thread: props.threadId, id: rows[start].key }); });
+  // A source link opens an earlier message: mount it with some rows above it.
+  useEffect(() => {
+    if (!targetPending.current || sourceTarget.current === undefined) return;
+    const at = targetStart(start, rows.findIndex(row => row.refSeq === sourceTarget.current));
+    if (at !== undefined) setMounted({ thread: props.threadId, id: rows[at].key });
+  });
+  const mountEarlier = useCallback(() => {
+    const at = startRef.current;
+    if (at > 0) setMounted({ thread: props.threadId, id: rowsRef.current[earlierStart(at)].key });
+  }, [props.threadId]);
+  const visibleRows = start ? rows.slice(start) : rows;
   const list = useRef<ScrollTarget | null>(null);
   const visibleCallback = useRef(props.onVisibleRefs);
   visibleCallback.current = props.onVisibleRefs;
@@ -424,6 +451,7 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
         // RN 0.81+ otherwise loses drag touches in the contentInset/blank area.
         applyWorkaroundForContentInsetHitTestBug
         offset={bottom} keyboardLiftBehavior="whenAtEnd" onContentInsetChange={onContentInsetChange}
+        maintainVisibleContentPosition={windowed.current ? MAINTAIN_POSITION : undefined}
         // "handled": a tap on blank space or plain text ends input and collapses
         // the composer; pressable controls (buttons, links, copy) keep the keyboard.
         contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} alwaysBounceVertical={Platform.OS === 'ios'}
@@ -438,6 +466,8 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
           // onScroll may already have reported this height. Always reconcile
           // the measured extent; scheduleFollow owns gesture/keyboard guards.
           if (following.current && height > 0) scheduleFollow();
+          // A short page has no room to scroll up: mount earlier rows until it fills.
+          if (startRef.current > 0 && nearTop(height - viewport.current, viewport.current)) mountEarlier();
         }}
         onScrollBeginDrag={() => {
           if (!active.current || !motionForeground.current) return;
@@ -463,10 +493,11 @@ export const ChatTimeline = forwardRef<ChatTimelineHandle, Props>(function ChatT
           if (following.current && previousGeometry && (previousGeometry.height !== state.geometry.height
             || previousGeometry.viewport !== state.geometry.viewport || previousGeometry.inset !== state.geometry.inset)) scheduleFollow();
           reportVisible();
+          if (startRef.current > 0 && nearTop(state.offset, state.geometry.viewport)) mountEarlier();
         }} scrollEventThrottle={16}>
         {props.locatingMessage && <View style={styles.older}><Text style={styles.locating}>{props.locatingMessage}</Text>
           {props.onLocateNext && action('Keep looking', props.onLocateNext, props.locatingBusy, true)}</View>}
-        {rows.length ? rows.map(item => <View key={item.key} collapsable={false} onLayout={e => onRowLayout(item, e)}>
+        {rows.length ? visibleRows.map(item => <View key={item.key} collapsable={false} onLayout={e => onRowLayout(item, e)}>
           {dateSeparators.has(item.key) && <View testID="chat-date-separator" style={styles.dateSeparator}><Text style={styles.dateLabel}>{dateSeparators.get(item.key)}</Text></View>}
           <MessageRow row={item} onCancel={props.onCancel} onDeleteFailed={props.onDeleteFailed} onRetryFailed={props.onRetryFailed} busy={props.busy} renderAttachments={props.renderAttachments}
             actions={props.messageActions} canRetry={item.key === retryKey} running={running || paused} sides={item.refSeq === undefined ? undefined : props.sides?.get(item.refSeq)}

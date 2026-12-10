@@ -165,6 +165,7 @@
 - [docs/connection-names.md](docs/connection-names.md)
 - [docs/connection-groups.md](docs/connection-groups.md)（连接分组：Work / Home 等，侧边栏与手机 tab 只显示当前分组的连接；本机偏好，桌面和手机）
 - [docs/full-history-loading.md](docs/full-history-loading.md)
+- [docs/timeline-render-window.md](docs/timeline-render-window.md)（长 Session 打开慢：数据仍一次读全，页面先挂载最新 60 行，接近顶部时每批补挂载 40 行；桌面页内搜索先挂载全部行）
 - [docs/generated-titles-search.md](docs/generated-titles-search.md)
 - [docs/unified-settings.md](docs/unified-settings.md)
 - [docs/session-auto-bottom.md](docs/session-auto-bottom.md)

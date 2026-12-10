@@ -30,15 +30,17 @@ test('Chromium: loading animation, reduced motion and full-history prepend retai
       check('loading does not move anchor',Math.abs(anchor.getBoundingClientRect().top-y)<1);
       const all=Array.from({length:250},(_,i)=>message(i+1));
       render({messages:all,canLoadOlder:false,loadingHistory:false});
-      check('all rows loaded',document.querySelectorAll('.message').length===250);
+      // Render window (docs/timeline-render-window.md): loaded rows above the reader mount as reading reaches them.
+      check('loaded rows wait above the reader',document.querySelectorAll('.message').length<250&&!document.querySelector('[data-result-ref="1"]'));
       check('prepend keeps original row position',Math.abs(document.querySelector('[data-result-ref="225"]').getBoundingClientRect().top-y)<1);
       check('status and older action removed',!document.querySelector('.conversation-loading-spinner')&&!document.querySelector('.load-older'));
+      // Mounting on scroll is covered by the asynchronous timeline-render-window test.
     }catch(error){checks.push({name:String(error),ok:false})}
     document.getElementById('results').textContent=JSON.stringify(checks);document.querySelectorAll('script').forEach(s=>s.remove());
   `},bundle:true,platform:'browser',format:'iife',write:false});
   const dir=await mkdtemp(join(tmpdir(),'full-history-browser-'));
   try{
-    const file=join(dir,'test.html');await writeFile(file,`<html><head><style>${css}</style></head><body><div id="root"></div><pre id="results"></pre><script>${bundle.outputFiles[0].text}</script></body></html>`);
+    const file=join(dir,'test.html');await writeFile(file,`<html><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><pre id="results"></pre><script>${bundle.outputFiles[0].text}</script></body></html>`);
     for(const reduced of [false,true]){
       const output=execFileSync(process.env.HERMES_TEST_CHROME,['--headless','--no-sandbox','--disable-gpu','--window-size=1280,900',...(reduced?['--force-prefers-reduced-motion']:[]),`--user-data-dir=${join(dir,reduced?'reduced':'normal')}`,'--virtual-time-budget=1000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:30000,maxBuffer:4e6,stdio:['ignore','pipe','pipe']});
       const checks=JSON.parse(/<pre id="results">(.*?)<\/pre>/.exec(output)[1]);assert.ok(checks.length>=7,JSON.stringify(checks));assert.ok(checks.every(c=>c.ok),JSON.stringify(checks));

@@ -114,14 +114,44 @@ const list = root => root.root.findByType('ChatScroll');
 const geometry = (y, height=2000, viewport=500) => ({nativeEvent:{contentOffset:{y},contentSize:{height},layoutMeasurement:{height:viewport}}});
 const measure = async root => { await act(async()=>{list(root).props.onLayout({nativeEvent:{layout:{height:500}}});list(root).props.onContentSizeChange(300,2000);list(root).props.onScroll(geometry(1500));});flush();state.commands=[]; };
 const readOlder = async root => { await act(async()=>{list(root).props.onScrollBeginDrag();list(root).props.onScroll(geometry(900));list(root).props.onScrollEndDrag(geometry(900));});flush();state.commands=[]; };
-test('plain scroll view renders every row with no pull-to-load control',async()=>{
+test('render window: a long Session mounts the latest rows, then earlier rows near the top, with no pull-to-load control',async()=>{
   const many=Array.from({length:300},(_,i)=>({key:'m'+i,role:i%2?'assistant':'user',text:'Row '+i,refSeq:i+1}));
   const root=await mount({rows:many});
   try {
-    assert.equal(root.root.findAllByType('MessageContent').length,300);
+    const bodies=()=>root.root.findAllByType('MessageContent').map(n=>n.props.text);
+    assert.equal(bodies().length,60,'opens with the latest rows');
+    assert.equal(bodies()[59],'Row 299');
     assert.equal(list(root).props.refreshControl,undefined);
     assert.ok(!labels(root).some(x=>/earlier messages|Release to load|Loading history/.test(x)));
+    assert.deepEqual(list(root).props.maintainVisibleContentPosition,{minIndexForVisible:0},'native position keeping while rows remain unmounted');
+    await act(async()=>{list(root).props.onLayout({nativeEvent:{layout:{height:500}}});list(root).props.onScroll(geometry(3000,6000));});
+    assert.equal(bodies().length,60,'far from the top: no new rows');
+    await act(async()=>root.update(React.createElement(ChatTimeline,{...defaults,rows:[...many,{key:'new',role:'assistant',text:'New row',refSeq:301}]})));
+    assert.equal(bodies().length,61,'a new row at the end keeps the start');
+    for(let i=0;i<8;i++) await act(async()=>list(root).props.onScroll(geometry(100,6000)));
+    assert.equal(bodies().length,301,'near the top, earlier batches mount until the first row');
+    assert.equal(bodies()[0],'Row 0');
+    assert.deepEqual(list(root).props.maintainVisibleContentPosition,{minIndexForVisible:0},'position keeping stays on after the last batch');
   } finally { await act(async()=>root.unmount()); }
+});
+test('render window: a short page fills, a short Session mounts every row, a source target mounts its rows',async()=>{
+  const many=Array.from({length:300},(_,i)=>({key:'m'+i,role:i%2?'assistant':'user',text:'Row '+i,refSeq:i+1}));
+  const short=await mount({rows:many.slice(0,10)});
+  try {
+    assert.equal(short.root.findAllByType('MessageContent').length,10);
+    assert.equal(list(short).props.maintainVisibleContentPosition,undefined,'a short Session keeps plain scrolling');
+  } finally { await act(async()=>short.unmount()); }
+  const filling=await mount({rows:many});
+  try {
+    await act(async()=>{list(filling).props.onLayout({nativeEvent:{layout:{height:900}}});list(filling).props.onContentSizeChange(300,1200);});
+    assert.equal(filling.root.findAllByType('MessageContent').length,100,'a page that is near the top at its end mounts the next batch');
+  } finally { await act(async()=>filling.unmount()); }
+  const target=await mount({rows:many,targetRef:41,position:{following:false}});
+  try {
+    const bodies=target.root.findAllByType('MessageContent').map(n=>n.props.text);
+    assert.equal(bodies[0],'Row 30','the target mounts with ten rows above it');
+    assert.ok(bodies.includes('Row 40'));
+  } finally { await act(async()=>target.unmount()); }
 });
 test('empty loading page receives first history and follows without a content-size event',async()=>{
   const root=await mount({position:{following:true}});

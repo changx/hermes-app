@@ -17,6 +17,7 @@ import { chatClock, chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder,
 import { compactToolCaption, toolPresentation } from "../../../../packages/client/src/toolPresentation";
 import { SessionPicker, type SearchScope } from './session-picker';
 import { pageSelection } from './find-bar';
+import { earlierStart, nearTop, onShowAllRows, targetStart, windowStart, type TimelineWindow } from './timeline-window';
 import { SessionFilesPanel } from './session-files-panel';
 import { emptySessionQuery, type SessionQuery } from '../../../../packages/client/src/sessionSearch';
 import { NativeWorkspace } from './native-workspace';
@@ -129,6 +130,7 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
   </article></>;
 });
 
+const rowId = (row: { id: string }) => row.id;
 const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot: DesktopSnapshot; active?: boolean; sendVersion?: number }) => {
   const [workChoices, setWorkChoices] = useState<Record<string, WorkChoice>>({});
   const workMessages = snapshot.messages.map(message => ({ key: message.id, role: message.role, kind: message.displayKind, seconds: message.createdAt,
@@ -147,6 +149,22 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   const suggestedSide = bridged ? result?.external?.auto_reply?.suggestion?.thread_id : undefined;
   const shown = useMemo(() => bridged ? mergeSentRows(snapshot.messages) : { rows: snapshot.messages as readonly SentRow<DesktopMessage>[], alias: NO_REFS, merged: NO_MERGED }, [bridged, snapshot.messages]);
   const rows = shown.rows;
+  // Render window (docs/timeline-render-window.md): mount the latest rows, then earlier batches near the top.
+  const thread = snapshot.selectedThreadId ?? "";
+  const [mounted, setMounted] = useState<TimelineWindow>({ thread: "" });
+  const lastStart = useRef(0);
+  const start = windowStart(rows, rowId, mounted, thread, lastStart.current);
+  lastStart.current = start;
+  const startRef = useRef(start); startRef.current = start;
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  // Pin the first mounted row, so new rows at the end do not move the start.
+  useEffect(() => { if (rows.length && (mounted.thread !== thread || mounted.id === undefined)) setMounted({ thread, id: rows[start].id }); });
+  const mountEarlier = useCallback(() => {
+    const at = startRef.current;
+    if (at > 0) setMounted({ thread, id: rowsRef.current[earlierStart(at)].id });
+  }, [thread]);
+  useEffect(() => onShowAllRows(() => setMounted({ thread, id: null })), [thread]);
+  const visibleRows = start ? rows.slice(start) : rows;
   // Retry re-runs only the latest turn (core /retry): the last final reply with no later input.
   const retryId = bridged ? undefined : (() => { for (let i = snapshot.messages.length - 1; i >= 0; i--) { const m = snapshot.messages[i]; if (m.role === 'user') return undefined; if (m.role === 'assistant' && m.displayKind === 'final') return m.id; } return undefined; })();
   const busyTurn = running || waiting > 0;
@@ -163,13 +181,13 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
   const choiceKey = (group: WorkGroup) => `${snapshot.selectedThreadId}:${group.key}`;
   const list = useRef<HTMLDivElement>(null);
   const contents = useRef<HTMLDivElement>(null);
-  const previous = useRef({ threadId: "", first: "", height: 0, count: 0 });
+  const previous = useRef({ threadId: "", first: "", dataFirst: "", height: 0, count: 0 });
   const [following, setFollowing] = useState(true);
   const followingRef = useRef(true);
   const geometry = useRef({ height: 0, viewport: 0 });
   const previousSend = useRef(sendVersion);
   const [newCount, setNewCount] = useState(0);
-  const first = rows[0]?.id ?? "";
+  const first = visibleRows[0]?.id ?? "", dataFirst = rows[0]?.id ?? "";
   useLayoutEffect(() => {
     if (previousSend.current === sendVersion) return;
     previousSend.current = sendVersion;
@@ -201,18 +219,24 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
     const observer = new IntersectionObserver(acknowledge, { root });
     observer.observe(target); window.addEventListener("focus", acknowledge); document.addEventListener("visibilitychange", acknowledge);
     return () => { observer.disconnect(); window.removeEventListener("focus", acknowledge); document.removeEventListener("visibilitychange", acknowledge); };
-  }, [active, result?.completedUnread, result?.resultVersion, result?.resultRef, snapshot.messages, snapshot.selectedThreadId, snapshot.loadingMessages, snapshot.connectionState]);
+  }, [active, result?.completedUnread, result?.resultVersion, result?.resultRef, snapshot.messages, snapshot.selectedThreadId, snapshot.loadingMessages, snapshot.connectionState, start]);
   useLayoutEffect(() => {
     const node = list.current;
     if (!active || !node) return;
     const old = previous.current;
     if (old.threadId !== snapshot.selectedThreadId) node.scrollTop = node.scrollHeight;
-    else if (old.first && first !== old.first && old.count > 0) node.scrollTop += node.scrollHeight - old.height;
+    // Rows added above the reader (mounted earlier rows, or earlier history in the data) keep the reading position.
+    else if ((old.first && first !== old.first || old.dataFirst && dataFirst !== old.dataFirst) && old.count > 0) node.scrollTop += node.scrollHeight - old.height;
     else if (followingRef.current) node.scrollTop = node.scrollHeight;
     else if (rows.length > old.count) setNewCount((value) => value + rows.length - old.count);
-    previous.current = { threadId: snapshot.selectedThreadId ?? "", first, height: node.scrollHeight, count: rows.length };
+    previous.current = { threadId: snapshot.selectedThreadId ?? "", first, dataFirst, height: node.scrollHeight, count: rows.length };
     geometry.current = { height: node.scrollHeight, viewport: node.clientHeight };
   }, [active, first, following, rows, snapshot.selectedThreadId, awaitingWork]);
+  // Mount earlier rows while the reader is near the top (this also fills a short page).
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (active && node && start > 0 && nearTop(node.scrollTop, node.clientHeight)) mountEarlier();
+  });
   // A file search result opened this Session at one message: unfold its work group, then scroll it into view once.
   const focus = snapshot.focusMessage, shownFocus = useRef(0);
   const focusGroup = focus ? snapshot.messages.find(message => message.refSeq === focus.refSeq) : undefined;
@@ -222,6 +246,11 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
     setWorkChoices(old => ({ ...old, [choiceKey(focusGroupInfo)]: { completion: focusGroupInfo.completion, expanded: true } }));
   });
   const [focusedRef, setFocusedRef] = useState<number>();
+  useEffect(() => {
+    if (!focus || shownFocus.current === focus.version) return;
+    const at = targetStart(start, rows.findIndex(row => row.refSeq === shownRef(focus.refSeq)));
+    if (at !== undefined) setMounted({ thread, id: rows[at].id });
+  });
   useLayoutEffect(() => {
     const root = list.current;
     if (!active || !root || !focus || shownFocus.current === focus.version || snapshot.loadingMessages || snapshot.loadingHistory) return;
@@ -249,6 +278,7 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
     followingRef.current = atBottom;
     setFollowing(atBottom);
     if (atBottom) setNewCount(0);
+    if (startRef.current > 0 && nearTop(node.scrollTop, node.clientHeight)) mountEarlier();
   };
   const latest = () => { followingRef.current = true; const node = list.current; if (node) node.scrollTop = node.scrollHeight; setFollowing(true); setNewCount(0); };
   // Preview moves between all attachments of the open Session; read at click time so rows stay memoized.
@@ -262,8 +292,8 @@ const Timeline = memo(({ snapshot, active = true, sendVersion = 0 }: { snapshot:
         {snapshot.loadingHistory ? <div className="history-loading-status" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" />Loading messages…</div> : <button className="load-older" type="button" onClick={() => safely(window.hermesDesktop.loadOlder())}>Load all earlier messages</button>}
       </div> : null}
       {/* Loading never hides messages already shown (an unsent first message stays in place). */}
-      {snapshot.loadingMessages && !snapshot.messages.length && !snapshot.errorMessage ? <div className="conversation-empty" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" /><h3>Loading messages…</h3></div> : rows.length ? rows.map((message, index) => {
-        const previous = rows[index - 1];
+      {snapshot.loadingMessages && !snapshot.messages.length && !snapshot.errorMessage ? <div className="conversation-empty" role="status" aria-live="polite" aria-busy="true"><span className="conversation-loading-spinner" aria-hidden="true" /><h3>Loading messages…</h3></div> : rows.length ? visibleRows.map((message, at) => {
+        const index = start + at, previous = rows[index - 1];
         const continuation = message.role === "assistant" && previous?.role === "assistant" && !message.displayKind && !previous.displayKind;
         const group = groups.get(message.id);
         const expanded = group ? workIsExpanded(group, workChoices[choiceKey(group)]) : true;
