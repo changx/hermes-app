@@ -1,6 +1,6 @@
 {
   "name": "hermes-app",
-  "version": "0.1.163",
+  "version": "0.1.164",
   "private": true,
   "type": "module",
   "packageManager": "npm@11.11.0",
