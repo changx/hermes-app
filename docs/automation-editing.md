@@ -163,3 +163,10 @@ core 事实（`~/.hermes/hermes-agent`，local/main）：
   - 手机：只重启 `hermes-app-expo.service`（PID 1987570 → 2680628）。公网 iOS/Android manifest 200、SDK 57.0.0、launchAsset 200；`Delete this automation?` 和 `259200`（72 小时）在两个平台都从 0 变为 1。
   - 插件：`v0.2.31` = `3b39029`，打包后 `current` → `releases/0.2.31`（jamie 和 hermes-app-dev 共用）。Gateway PID 1994675（08:58 启动）未变，所以运行的仍是 0.2.30，Delete 按钮在重启前不出现。回滚：`current` 指回 `releases/0.2.30` 后重启。
   - 证据：`~/.hermes/profiles/jamie/workspace/hermes-app/20261012-automation-delete/`。
+
+## Fix: Edit in conversation opened New chat on desktop (2026-12-10)
+
+Report (Jamie): on desktop, Edit in conversation showed New chat instead of the settings conversation.
+Cause: `automationEditor()` returned the Thread without adding it to the client directory. The desktop kept it only in its own list; the next directory change rebuilt that list from `client.threads`, did not find the Thread, released the page and cleared the selection. The phone called `getThread` first and was not affected.
+Fix (`c5b760c`): the shared client adopts the server-confirmed Thread, as `createThread()` does. Test: `packages/client/tests/automations.test.mjs` fails before and passes after. Released in desktop v0.1.163 (see [file-preview.md](file-preview.md)).
+

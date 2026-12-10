@@ -389,3 +389,10 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
   - iOS：`publish.mjs rollback --platform ios --runtime b32a4b59… --to be9d9298-eeee-4b29-835a-92c2d2326261`。
   - tg-userbot：`git revert e850b47 2d1208f eead391`，重启两个 daemon 和 Gateway。
 - **没有做：** Gateway 重启（Jamie 执行）；真实来信产生的卡片；Jamie 的 Mac 和 iPhone 上的按钮实测。
+
+## Fix: suggested reply did not open its side chat on desktop (2026-12-10)
+
+Report (Jamie): the tg-userbot suggested-reply entry did nothing.
+Cause: desktop UI IDs of a connection other than the first are `<account>:<thread>`. The snapshot qualified `sideOf` but passed `external.auto_reply.suggestion.thread_id` raw, so `openSideChat` found no side chat; the Suggested reply badge on the anchor message was missing for the same reason. Server data was correct (checked on the `space` profile). The phone pairs the connection with the raw ID and was not affected.
+Fix (`46a27af`): `connections.ts` qualifies the suggestion Thread ID. Test: `apps/desktop/tests/connections.test.mjs` fails before and passes after. Released in desktop v0.1.163 (see [file-preview.md](file-preview.md)).
+
