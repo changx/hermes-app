@@ -19,6 +19,8 @@
   - 发布（Jamie「可以」）：插件 `main` `8e3a675`，tag `v0.2.73`；安装到 `~/.hermes/plugin-releases/hermes-app/releases/0.2.73`（与 `git archive v0.2.73` 相同，另加 `README.txt`），`current` 从 `releases/0.2.72` 切到 `releases/0.2.73`，emma、hermes-app-dev、jamie、nan、space、wangyu 都已指向它。无数据库结构变化。`adapter.py` sha256 `7e192b4e…`，`branching.py` sha256 `908c427b…`。完整 P1（依次运行，同一环境）：`main` 32 failed / 428 passed，候选 32 failed / 428 passed；各有一项不同（`test_runner.py::test_real_runner_loopback[preflight]`、`test_interaction_runner.py::test_real_interactions_stop_attachment_search_cron`），单独重跑 3 次在两边都通过（preflight 在候选上 1 次失败），属不稳定测试。分支相关测试在运行中的核心 `8ad039618d` 上通过（Python 3.14 运行时）。
   - 生效：下次重启 `hermes-gateway.service` 后。安装时运行中的 Gateway 是 PID 1005383（2026-11-30 23:59:27 PST 启动），仍是 0.2.72。
   - 回滚：`current` 切回 `releases/0.2.72`，再重启 Gateway。
+  - 清理（2026-12-10，Jamie）：jamie 中 12-01 失败留下的 4 个 clone session（`20261201_233322_64b8a1`、`20261201_233326_76d827`、`20261201_233331_132341`、`20261201_233334_10c140`）用 `hermes -p jamie sessions delete --yes` 删除；对应 App Thread 早已归档。本机 Gateway 12-06 04:56 PST 重启后运行 0.2.77（含本修复）；之后 jamie 的 4 次 branch／side chat 都是 `ready`。
+  - team01（2026-12-10，Jamie「发布到 team01」）：`releases/0.2.73` 46 个文件 sha256 与本机一致；核心同为 `8ad039618d`。重启前 quiet check 为 `QUIET`，5 个 profile 的 startup recovery 探测在 0.2.73 与 0.2.72 上都是 `recover_receipts: ok`。`current` 从 0.2.72 切到 0.2.73，Gateway 重启（PID 3887476 → 3462478，22:21:31 UTC）。guojingyu、jamie、sites、wangsheng、zhaozhidan 回环检查：无 token 401，有 token 200，`thread_branch` 存在。日志中每 5 分钟一次的 `HERMES_APP_TOKEN must contain at least 32 characters` 在重启前已存在，与本发布无关。team01 未升级到 0.2.74–0.2.77（新增 `thread_external_members`、`external_files`、`external_actions` 表，需另做迁移检查）。回滚：`current` 切回 `releases/0.2.72` 并重启。
 
 另见 [side-chat.md](side-chat.md)：附属于源 Thread 的子讨论（草案）。
 
