@@ -108,3 +108,21 @@ test('Agent prose rows show a clock time; tool-only rows and rows without a time
     assert.deepEqual(props(), [{ seconds: 1700000003, clockOnly: true }], 'final reply');
   } finally { await act(async () => root.unmount()); }
 });
+
+test('a bridged row with line times shows each chat message with its own time, and no row time', async () => {
+  const at = (h, m, d = 14) => new Date(2026, 11, d, h, m).getTime() / 1000;
+  const row = { key: 'x', role: 'assistant', displayKind: 'final', refSeq: 9, timestamp: at(9, 30),
+    text: '#41 ← James: hi  \n#42 ← James: 看下  \n#43 🗑 deleted', lineTimes: { 41: at(9, 1), 42: at(8, 59, 13) } };
+  let root;
+  await act(async () => { root = create(React.createElement(ChatTimeline, { ...defaults, rows: [row] })); });
+  try {
+    assert.deepEqual(root.root.findAllByType('MessageBody').map(n => n.props.text), ['#41 ← James: hi', '#42 ← James: 看下', '#43 🗑 deleted']);
+    const times = root.root.findAllByProps({ testID: 'external-line-time' }).filter(n => n.type === 'Text');
+    assert.deepEqual(times.map(n => n.props.children), ['09:01', '12-13 08:59']);
+    assert.equal(times[0].props.accessibilityLabel, 'Sent 2026-12-14 09:01');
+    assert.equal(root.root.findAllByProps({ testID: 'agent-message-time' }).length, 0, 'the row time is not repeated');
+    await act(async () => root.update(React.createElement(ChatTimeline, { ...defaults, rows: [{ ...row, lineTimes: undefined }] })));
+    assert.deepEqual(root.root.findAllByType('MessageBody').map(n => n.props.text), [row.text], 'without times: one text');
+    assert.equal(root.root.findAllByProps({ testID: 'agent-message-time' }).length, 1, 'and the row time');
+  } finally { await act(async () => root.unmount()); }
+});

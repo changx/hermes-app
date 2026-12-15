@@ -19,7 +19,8 @@ export type { SessionTextHit, SessionTextPage, SessionTextRefinement } from './s
 export { threadModelOptions, threadModelLabel, threadModelKey, threadModelRequest, threadModelSwitchCommand, type ThreadModelOption } from './threadModel';
 import { parseThreadUsage, type ThreadUsage } from './threadUsage';
 import { parseSideOf, type SideOf } from './sideChats';
-import { autoReplyCommand, parseThreadExternal, parseExternalFiles, parseExternalActions, ExternalFileFetchError, ExternalActionError, type ExternalAction, type ExternalFile, type ThreadExternal } from './externalChat';
+import { autoReplyCommand, parseThreadExternal, parseExternalFiles, parseExternalActions, parseExternalTimes, ExternalFileFetchError, ExternalActionError, type ExternalAction, type ExternalFile, type ExternalTimes, type ThreadExternal } from './externalChat';
+export { parseExternalTimes, externalTimedLines, type ExternalTimes, type TimedLine } from './externalChat';
 export { parseExternalFiles, externalFileCard, externalFileSize, attachmentsWithoutFiles, externalFileVersion, externalFileFailure, ExternalFileFetchError, type ExternalFile } from './externalChat';
 export { parseExternalActions, externalActionView, externalActionVersion, externalActionFailure, externalSuggestion, ExternalActionError, type ExternalAction, type ExternalActionState, type ExternalActionView, type ExternalSuggestion } from './externalChat';
 export { parseThreadExternal, parseAutoReply, autoReplySwitch, autoReplyCommand, externalMark, externalService, externalTarget, externalLines, replyTargets, replyDraft, sentAnswerId, sentAnswerIds, mergeSentRows, type ThreadExternal, type ExternalAutoReply, type ExternalReplyMode, type AutoReplyChoice, type AutoReplySwitch, type ExternalMarkView, type ExternalTarget, type ExternalLine, type ReplyTarget, type SentRow, type MergedRows } from './externalChat';
@@ -77,7 +78,7 @@ export { PROFILE_FILE_KINDS, PROFILE_FILE_MAX_CHARS, memoryEntries, memoryUsed, 
 export interface Interaction { id: string; kind: 'approval' | 'clarify'; thread_id: string; receipt_id: string; generation: string; prompt: string; choices: string[]; state: 'pending' | 'settled' | 'expired' }
 /** Display-only summaries from the authenticated server, never raw tool arguments/results. */
 export interface ToolCall { id: string; name: string; label: string; detail?: string; caption?: string; icon?: string }
-export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; files?: ExternalFile[]; actions?: ExternalAction[]; receipt_id?: string; client_message_id?: string; model?: string }
+export interface Message { id: string; ref_seq: number; role: string; text: string; sender?: string; created_at?: number; display_kind?: 'direct' | 'final' | 'system_notice'; notice_kind?: 'review' | 'compression' | 'branch'; tool_calls?: ToolCall[]; attachments?: Attachment[]; files?: ExternalFile[]; actions?: ExternalAction[]; /** External rows: the outside chat's time of each message, by message id. */ times?: ExternalTimes; receipt_id?: string; client_message_id?: string; model?: string }
 /** A page the agent opened while answering ('read') or a link its reply cites ('cited'). */
 export interface MessageSource { url: string; kind: 'read' | 'cited' }
 
@@ -205,7 +206,7 @@ const validToolCalls = (value: unknown): ToolCall[] => {
 // The model that produced a final reply. A malformed value is dropped, never shown.
 const replyModel = (value: unknown): string | undefined => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,255}$/.test(value) ? value : undefined;
 const validMessage = (v: unknown): Message => {
-  const x = obj(v), role = str(x.role), files = parseExternalFiles(x.files), actions = parseExternalActions(x.actions);
+  const x = obj(v), role = str(x.role), files = parseExternalFiles(x.files), actions = parseExternalActions(x.actions), times = role === 'assistant' ? parseExternalTimes(x.times) : undefined;
   if (role === 'system' && x.display_kind !== 'system_notice') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'system_notice' && role !== 'system') throw new ProtocolError('invalid system notice');
   if (x.display_kind === 'final' && (role !== 'assistant' || typeof x.text !== 'string' || !x.text.trim() ||
@@ -222,6 +223,7 @@ const validMessage = (v: unknown): Message => {
     ...(x.client_message_id == null ? {} : {client_message_id:str(x.client_message_id)}),
     ...(files ? { files } : {}),
     ...(actions ? { actions } : {}),
+    ...(times ? { times } : {}),
     attachments:x.attachments===undefined?[]:arr(x.attachments).map(validAttachment) };
 };
 

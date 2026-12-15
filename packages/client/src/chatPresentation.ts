@@ -9,6 +9,15 @@ export function chatClock(seconds: unknown): string {
   const date = new Date(seconds * 1000);
   return `${two(date.getHours())}:${two(date.getMinutes())}`;
 }
+/** The time of one chat message inside a row: `HH:mm` on the row's local day; otherwise the date too
+ * (`MM-DD HH:mm` in the current year, else `YYYY-MM-DD HH:mm`). */
+export function lineClock(seconds: number, rowSeconds: unknown, nowMs = Date.now()): string {
+  const date = new Date(seconds * 1000), clock = chatClock(seconds);
+  const row = validChatTime(rowSeconds) ? new Date(rowSeconds * 1000) : undefined;
+  if (row && row.getFullYear() === date.getFullYear() && row.getMonth() === date.getMonth() && row.getDate() === date.getDate()) return clock;
+  const day = `${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return date.getFullYear() === new Date(nowMs).getFullYear() ? `${day} ${clock}` : `${date.getFullYear()}-${day} ${clock}`;
+}
 export function chatDate(seconds: unknown, nowMs = Date.now()): string | undefined {
   if (!validChatTime(seconds)) return undefined;
   const date = new Date(seconds * 1000);

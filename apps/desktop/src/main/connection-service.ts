@@ -346,7 +346,7 @@ export class DesktopConnectionService {
       : [];
     const durableClientIds = new Set(durable.flatMap(({ client_message_id }) => client_message_id ? [client_message_id] : []));
     const messages: Array<DesktopSnapshot["messages"][number]> = durable.map((raw) => {
-      const { id, ref_seq, role, sender, display_kind, notice_kind, model, created_at, client_message_id, receipt_id, tool_calls = [], attachments = [], files, actions } = raw;
+      const { id, ref_seq, role, sender, display_kind, notice_kind, model, created_at, client_message_id, receipt_id, tool_calls = [], attachments = [], files, actions, times } = raw;
       const receipt = receipt_id ? this.client?.receipts.get(receipt_id) : client_message_id ? receiptByClient.get(client_message_id) : undefined;
       // The client keeps unchanged rows and receipts as the same objects. Reusing their projection keeps
       // the row identical, so each tab's snapshot delta skips it without serializing it.
@@ -369,6 +369,7 @@ export class DesktopConnectionService {
         attachments: attachments.map((attachment) => this.projectAttachment(attachment)),
         ...(files ? { files } : {}),
         ...(actions ? { actions } : {}),
+        ...(times ? { lineTimes: times } : {}),
       };
       this.projectedMessages.set(raw, { receipt, message });
       return message;

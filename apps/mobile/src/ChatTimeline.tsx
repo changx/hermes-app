@@ -14,7 +14,9 @@ import { agentOutputAdded, appendedAtEnd, scrollStateFromEvent, type ScrollGeome
 import { MessageContent, copyMessageText } from './MessageContent';
 import { WorkChevron } from './WorkChevron';
 import { MessageTime } from './MessageTime';
-import { validTimestampSeconds } from './messageTime.ts';
+import { accessibleMessageTime, validTimestampSeconds } from './messageTime.ts';
+import { externalTimedLines } from '../../../packages/client/src/externalChat';
+import { lineClock } from '../../../packages/client/src/chatPresentation';
 import { ComposerCard, ComposerSendButton } from './ComposerCard';
 import { ExternalMark } from './ExternalMark';
 import type { ExternalAutoReply, ExternalTarget } from '../../../packages/client/src/externalChat';
@@ -51,6 +53,7 @@ const action = (title: string, onPress: () => void, disabled = false, muted = fa
 const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onRetryFailed, busy, renderAttachments, highlighted, work, workExpanded = true, onWorkToggle, actions, canRetry = false, running = false, sides }: { row: TimelineRow; onCancel: (receipt: Receipt) => void; onDeleteFailed?: (id: string) => void; onRetryFailed?: (id: string) => void; busy: boolean; renderAttachments?: (row: TimelineRow) => React.ReactNode; highlighted?: boolean; work?: WorkGroupView; workExpanded?: boolean; onWorkToggle?: (group: WorkGroupView, expanded: boolean) => void; actions?: MessageActions; canRetry?: boolean; running?: boolean; /** This message's side chats (anchor mark). */ sides?: readonly SideChatRow[] }) {
   const own = row.role === 'user';
   const revealed = useRef({ key: row.key, value: false });
+  const timedLines = useMemo(() => row.role === 'assistant' ? externalTimedLines(row.text, row.lineTimes) : undefined, [row.role, row.text, row.lineTimes]);
   if (revealed.current.key !== row.key) revealed.current = { key: row.key, value: false };
   if (!work || workExpanded) revealed.current.value = true;
   if (row.displayKind === 'system_notice') return <View accessible={!row.text.includes('](hermesapp://')} accessibilityLabel={`System notice: ${noticeLabel(row.text)}`} style={styles.systemNotice}>
@@ -64,7 +67,12 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
   const contentStyle = work && !workExpanded ? [messageStyle, styles.workHidden] : messageStyle;
   const content = <View accessibilityElementsHidden={!!work && !workExpanded} importantForAccessibility={work && !workExpanded ? 'no-hide-descendants' : 'auto'} style={highlighted ? [contentStyle, { backgroundColor: '#d9eaff' }] : contentStyle}>
     {!own && row.role !== 'assistant' && !row.continuation && <View style={styles.byline}><MessageTime seconds={row.timestamp} /></View>}
-    {revealed.current.value && <MessageContent key={row.key} resourceId={row.key} text={row.text} toolCalls={row.role === 'assistant' ? row.toolCalls : undefined} canExpand={row.role === 'assistant'} lines={row.displayKind === 'direct'} pending={own && !!row.optimistic && row.status !== 'accepted'} />}
+    {revealed.current.value && (timedLines
+      ? <View testID="external-lines">{timedLines.map((line, index) => <View key={index} style={styles.externalLine}>
+        <View style={styles.externalLineText}><MessageContent key={`${row.key}:${index}`} resourceId={`${row.key}:${index}`} text={line.text} /></View>
+        {line.at !== undefined && <Text testID="external-line-time" accessibilityLabel={`Sent ${accessibleMessageTime(line.at)}`} style={styles.externalLineTime}>{lineClock(line.at, row.timestamp)}</Text>}
+      </View>)}</View>
+      : <MessageContent key={row.key} resourceId={row.key} text={row.text} toolCalls={row.role === 'assistant' ? row.toolCalls : undefined} canExpand={row.role === 'assistant'} lines={row.displayKind === 'direct'} pending={own && !!row.optimistic && row.status !== 'accepted'} />)}
     {revealed.current.value && finalReply && row.refSeq !== undefined && !!actions && <MessageToolbar row={row} actions={actions} canRetry={canRetry} running={running} />}
     {!!sides?.length && !!actions?.openSides && <SideMark sides={sides} onOpen={actions.openSides} />}
     {own && !!row.feedback && <Text accessibilityLabel={`Feedback after receipt: ${row.feedback}`} style={styles.feedback}>{row.feedback}</Text>}
@@ -75,7 +83,7 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
       {!!onDeleteFailed && action('Delete', () => confirmFailedMessageDelete(row, onDeleteFailed, Alert.alert), busy)}
     </View>}
     {revealed.current.value && (renderAttachments ? renderAttachments(row) : row.attachments?.map(a => <Text key={a.id} style={styles.attachment}>Attachment: {a.name || 'Unnamed attachment'} ({a.state === 'available' ? 'Available' : 'Unavailable for now'})</Text>))}
-    {revealed.current.value && row.role === 'assistant' && !toolsOnly && validTimestampSeconds(row.timestamp) && <View testID="agent-message-time" style={styles.agentMessageTime}><MessageTime seconds={row.timestamp} clockOnly /></View>}
+    {revealed.current.value && row.role === 'assistant' && !toolsOnly && !timedLines && validTimestampSeconds(row.timestamp) && <View testID="agent-message-time" style={styles.agentMessageTime}><MessageTime seconds={row.timestamp} clockOnly /></View>}
     {!!warning && <View style={styles.messageWarning}>
       <Text accessibilityLiveRegion="polite" style={styles.sendError}>{warning}</Text>
     </View>}
@@ -86,7 +94,7 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
       : <View testID="user-message-cancel-slot" pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.inlineCancel, styles.cancelSlot]}><Text style={styles.cancelText}>Cancel</Text></View>}{!!row.text && !failedId && <MessageCopyButton text={row.text} />}{row.sentId !== undefined && <Text testID="user-message-sent" accessibilityLabel={`Sent as message ${row.sentId}`} style={styles.sentMark}>#{row.sentId}</Text>}<MessageTime seconds={row.timestamp} clockOnly /></View>}
   </View>;
   return <>{work?.key === row.key && <View style={styles.workHeading}><Pressable accessibilityRole="button" accessibilityLabel={work.label} accessibilityState={{ expanded: workExpanded }} onPress={() => onWorkToggle?.(work, !workExpanded)} style={styles.workToggle}><Text style={styles.workLabel}>{work.label}</Text><WorkChevron expanded={workExpanded} /></Pressable></View>}{own ? <View style={styles.userMessageRow}>{!!row.sender && <Text testID="user-message-sender" style={styles.senderLabel}>{row.sender}</Text>}{content}</View> : content}</>;
-}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sentId === next.row.sentId && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments && prev.row.files === next.row.files && prev.row.actions === next.row.actions);
+}, (prev, next) => prev.actions === next.actions && prev.sides === next.sides && prev.canRetry === next.canRetry && prev.running === next.running && prev.work === next.work && prev.workExpanded === next.workExpanded && prev.onWorkToggle === next.onWorkToggle && prev.highlighted === next.highlighted && prev.renderAttachments === next.renderAttachments && prev.busy === next.busy && prev.onDeleteFailed === next.onDeleteFailed && prev.onRetryFailed === next.onRetryFailed && prev.onCancel === next.onCancel && prev.row.receipt?.state === next.row.receipt?.state && prev.row.receipt?.processing === next.row.receipt?.processing && prev.row.key === next.row.key && prev.row.text === next.row.text && prev.row.sentId === next.row.sentId && prev.row.sender === next.row.sender && prev.row.displayKind === next.row.displayKind && prev.row.model === next.row.model && prev.row.timestamp === next.row.timestamp && prev.row.toolCalls === next.row.toolCalls && prev.row.continuation === next.row.continuation && prev.row.status === next.row.status && prev.row.optimistic === next.row.optimistic && prev.row.refSeq === next.row.refSeq && prev.row.reactionSlot === next.row.reactionSlot && prev.row.reaction?.label === next.row.reaction?.label && prev.row.feedback === next.row.feedback && prev.row.sendError === next.row.sendError && prev.row.attachments === next.row.attachments && prev.row.files === next.row.files && prev.row.lineTimes === next.row.lineTimes && prev.row.actions === next.row.actions);
 
 export interface ChatTimelineHandle { followLatest(animate?: boolean): void; pasteText(text: string): void; /** Put the cursor in the message field (after a Reply). */ focusComposer(): void }
 type ScrollTarget = { scrollToEnd(options: { animated: boolean }): void; scrollTo(options: { y: number; animated: boolean }): void };
@@ -617,6 +625,9 @@ const styles = StyleSheet.create({
   byline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }, attachment: { color: '#50647b', fontSize: 12, marginTop: 5 },
   messageTime: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 5 },
   agentMessageTime: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  externalLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  externalLineText: { flex: 1, minWidth: 0 },
+  externalLineTime: { color: '#697b90', fontSize: 12, lineHeight: 23, fontVariant: ['tabular-nums'] },
   dateSeparator: { alignItems: 'center', marginVertical: 16, marginHorizontal: 14 },
   dateLabel: { color: '#697b90', fontSize: 12 },
   failedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },

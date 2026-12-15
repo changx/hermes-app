@@ -105,6 +105,8 @@ export type DesktopMessage = Readonly<{
   toolCalls: readonly DesktopToolCall[];
   attachments: readonly DesktopAttachment[];
   files?: readonly ExternalFile[];
+  /** External rows: the outside chat's time of each message, by message id (plugin `external_message_times`). */
+  lineTimes?: Readonly<Record<string, number>>;
   /** Buttons of an external message, for example Send to Telegram on a suggested reply (tg-userbot assist mode). */
   actions?: readonly ExternalAction[];
 }>;
