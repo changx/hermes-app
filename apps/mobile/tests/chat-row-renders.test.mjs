@@ -91,3 +91,20 @@ test('battery: the final reply still updates the group heading of earlier rows',
     assert.ok(!labels.includes('Working'));
   } finally { await act(async () => root.unmount()); }
 });
+
+test('Agent prose rows show a clock time; tool-only rows and rows without a time do not', async () => {
+  const running = [
+    { key: 'c', role: 'assistant', text: 'Checking', timestamp: 1700000001, refSeq: 2 },
+    { key: 't', role: 'assistant', text: '', toolCalls: [{ id: 'r', name: 'read_file', label: 'Read file' }], timestamp: 1700000002, refSeq: 3 },
+    { key: 'n', role: 'assistant', text: 'No time', refSeq: 4 },
+  ];
+  const final = { key: 'f', role: 'assistant', text: 'Done', displayKind: 'final', timestamp: 1700000003, refSeq: 5 };
+  const props = () => root.root.findAllByProps({ testID: 'agent-message-time' }).map(t => t.findByType('MessageTime').props);
+  let root;
+  await act(async () => { root = create(React.createElement(ChatTimeline, { ...defaults, rows: running })); });
+  try {
+    assert.deepEqual(props(), [{ seconds: 1700000001, clockOnly: true }], 'commentary only; not tools or unknown time');
+    await act(async () => root.update(React.createElement(ChatTimeline, { ...defaults, rows: [final] })));
+    assert.deepEqual(props(), [{ seconds: 1700000003, clockOnly: true }], 'final reply');
+  } finally { await act(async () => root.unmount()); }
+});

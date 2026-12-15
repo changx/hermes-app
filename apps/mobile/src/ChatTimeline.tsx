@@ -14,6 +14,7 @@ import { agentOutputAdded, appendedAtEnd, scrollStateFromEvent, type ScrollGeome
 import { MessageContent, copyMessageText } from './MessageContent';
 import { WorkChevron } from './WorkChevron';
 import { MessageTime } from './MessageTime';
+import { validTimestampSeconds } from './messageTime.ts';
 import { ComposerCard, ComposerSendButton } from './ComposerCard';
 import { ExternalMark } from './ExternalMark';
 import type { ExternalAutoReply, ExternalTarget } from '../../../packages/client/src/externalChat';
@@ -74,6 +75,7 @@ const MessageRow = memo(function MessageRow({ row, onCancel, onDeleteFailed, onR
       {!!onDeleteFailed && action('Delete', () => confirmFailedMessageDelete(row, onDeleteFailed, Alert.alert), busy)}
     </View>}
     {revealed.current.value && (renderAttachments ? renderAttachments(row) : row.attachments?.map(a => <Text key={a.id} style={styles.attachment}>Attachment: {a.name || 'Unnamed attachment'} ({a.state === 'available' ? 'Available' : 'Unavailable for now'})</Text>))}
+    {revealed.current.value && row.role === 'assistant' && !toolsOnly && validTimestampSeconds(row.timestamp) && <View testID="agent-message-time" style={styles.agentMessageTime}><MessageTime seconds={row.timestamp} clockOnly /></View>}
     {!!warning && <View style={styles.messageWarning}>
       <Text accessibilityLiveRegion="polite" style={styles.sendError}>{warning}</Text>
     </View>}
@@ -614,6 +616,7 @@ const styles = StyleSheet.create({
   workHidden: { display: 'none' },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }, attachment: { color: '#50647b', fontSize: 12, marginTop: 5 },
   messageTime: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 5 },
+  agentMessageTime: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   dateSeparator: { alignItems: 'center', marginVertical: 16, marginHorizontal: 14 },
   dateLabel: { color: '#697b90', fontSize: 12 },
   failedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },

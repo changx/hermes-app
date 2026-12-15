@@ -119,6 +119,7 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
     })}</div>
     {reply ? <ExternalMessageFiles files={message.files} attachments={message.attachments} disabled={filesDisabled} /> : message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
     {message.actions?.length ? <ExternalMessageActions actions={message.actions} disabled={filesDisabled} /> : null}
+    {message.role === "assistant" && !toolsOnly && hasTime && <div className="agent-message-time"><time className="message-time" dateTime={timestamp.toISOString()} title={timestamp.toLocaleString()}>{chatClock(message.createdAt)}</time></div>}
     {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} reply={reply} />}
     {sides?.length ? <SideMark sides={sides} suggested={suggested} /> : null}
     {message.feedback && <div className="receipt">{message.feedback}</div>}

@@ -33,6 +33,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DesktopShellView } from './src/renderer/shell';
 export const html=renderToStaticMarkup(createElement(DesktopShellView,{snapshot:${JSON.stringify(snapshot)}}));
+export const working=renderToStaticMarkup(createElement(DesktopShellView,{snapshot:${JSON.stringify({...snapshot,messages:messages.slice(0,3)})}}));
 export const preview=renderToStaticMarkup(createElement(DesktopShellView,{snapshot:${JSON.stringify({...snapshot,messages:messages.slice(0,4)})}}));
 `},bundle:true,platform:'node',format:'cjs',external:['react','react/jsx-runtime','react-dom/server'],write:false});
 const mod={exports:{}};
@@ -86,4 +87,21 @@ test('Chromium: gray bubbles shrink-wrap, align right and contain rich content a
       execFileSync(process.env.HERMES_TEST_CHROME,['--headless','--no-sandbox','--disable-gpu',`--user-data-dir=${join(folder,'screenshot')}`,'--window-size=1280,900',`--screenshot=${join(path,'preview.png')}`,pathToFileURL(preview).href],{timeout:30000,stdio:'pipe'});
     }
   }finally{await rm(folder,{recursive:true,force:true});}
+});
+
+test('Agent prose rows show a clock time below the content; tool-only rows do not', () => {
+  const times = html => {
+    const found = {};
+    for (const article of html.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/g)) {
+      if (!article[1].includes('message-assistant') || article[1].includes(' hidden')) continue;
+      const id = article[2].includes('align the message') ? 'a1' : article[2].includes('Updated display') ? 'final' : article[2].includes('next response') ? 'a2' : 'tool';
+      found[id] = /<div class="agent-message-time"><time class="message-time" dateTime="[^"]+" title="[^"]+">\d\d:\d\d<\/time><\/div>/.test(article[2]);
+      assert.doesNotMatch(article[2], /class="message-role"/, 'no Agent header above the prose');
+    }
+    return found;
+  };
+  assert.deepEqual(times(mod.exports.working), { a1: true, tool: false }, 'running turn: commentary has a time, tools do not');
+  const done = times(mod.exports.html);
+  assert.equal(done.final, true);
+  assert.equal(done.a2, true);
 });

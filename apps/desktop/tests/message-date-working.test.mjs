@@ -26,7 +26,7 @@ test('Chromium: early Working merges into process, completion hides feedback, an
       const render=(name,messages,running=false,interactions=[])=>{
         flushSync(()=>root.render(<DesktopShellView viewRole="tab" snapshot={{...base,messages,interactions,threads:[{...base.threads[0],running}]}}/>));
         const list=document.querySelector('.message-list');
-        results.push({name,working:[...list.querySelectorAll('.work-heading')].filter(x=>x.textContent.startsWith('Working')).length,placeholder:!!list.querySelector('.awaiting-agent-work'),dates:[...list.querySelectorAll('.chat-date-separator')].map(x=>x.textContent),normalReceipt:!!list.querySelector('.receipt-completed,.receipt-running,.receipt-received'),warning:list.querySelector('.message-warning')?.textContent??'',times:[...list.querySelectorAll('.message-user time')].map(x=>({text:x.textContent,date:x.dateTime,title:x.title})),assistantTimes:list.querySelectorAll('.message-assistant time').length});
+        results.push({name,working:[...list.querySelectorAll('.work-heading')].filter(x=>x.textContent.startsWith('Working')).length,placeholder:!!list.querySelector('.awaiting-agent-work'),dates:[...list.querySelectorAll('.chat-date-separator')].map(x=>x.textContent),normalReceipt:!!list.querySelector('.receipt-completed,.receipt-running,.receipt-received'),warning:list.querySelector('.message-warning')?.textContent??'',times:[...list.querySelectorAll('.message-user time')].map(x=>({text:x.textContent,date:x.dateTime,title:x.title})),assistantTimes:[...list.querySelectorAll('.message-assistant time')].filter(x=>!x.closest('.agent-message-time')||x.closest('.message-tools-only')).length,agentTimes:[...list.querySelectorAll('.message-assistant:not([hidden]) .agent-message-time time')].map(x=>x.textContent)});
         return list;
       };
       render('optimistic',[u]);
@@ -65,7 +65,8 @@ test('Chromium: early Working merges into process, completion hides feedback, an
     assert.equal(byName['optimistic'].placeholder,true);assert.equal(byName['first-output'].placeholder,false);
     for(const name of ['final','direct','failed','unknown','cancelled','approval','cold-completed'])assert.equal(byName[name].working,0,name);
     assert.ok(byName.failed.warning.includes('Failed'));assert.ok(byName.unknown.warning.includes('Outcome unknown'));
-    for(const row of result.results){assert.equal(row.normalReceipt,false);assert.equal(row.assistantTimes,0);assert.ok(row.times.every(time=>time.text==='22:11'&&time.date&&time.title));}
+    for(const row of result.results){assert.equal(row.normalReceipt,false);assert.equal(row.assistantTimes,0,'Agent times only in the time line under prose, never on tool rows');assert.ok(row.agentTimes.every(time=>/^\d\d:\d\d$/.test(time)));assert.ok(row.times.every(time=>time.text==='22:11'&&time.date&&time.title));}
+    assert.ok(byName.final.agentTimes.length>0,'the final reply shows its time');
     for(const layout of result.layouts){
       assert.ok(layout.scroll<=layout.client,'timeline stays within viewport');
       for(const date of layout.dates)assert.equal(date.style,'center');
