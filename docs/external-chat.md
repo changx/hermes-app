@@ -173,7 +173,7 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 - 桌面：输入框上方的浅色列表，↑/↓ 选择，Enter 或 Tab 插入（菜单打开时 Enter 不发送），Esc 收起；也可以点击。输入法确认的 Enter 不拦截。iOS：输入框上方紧凑浅色列表，点一行插入，保留键盘。
 - 纯函数在 `packages/client/src/mentions.ts`；双端各自处理原生光标和菜单。共享 client 读取 capability、校验列表并按 Thread 缓存；桌面通过仅限当前页面的 `desktop:external-members` IPC 获取，手机使用该页所属连接。测试模拟服务端接口，真实 Telegram 联调及 Mac/iPhone 键盘、触摸效果待验收；没有发布或更新安装包。
 
-### 11. 每条消息的时间（2026-12-14，候选，未发布）
+### 11. 每条消息的时间（2026-12-15 发布）
 
 Jamie（2026-12-14）：「tg-userbot 收到的对端消息，每条都要显示有时间」。
 
@@ -408,3 +408,13 @@ Report (Jamie): the tg-userbot suggested-reply entry did nothing.
 Cause: desktop UI IDs of a connection other than the first are `<account>:<thread>`. The snapshot qualified `sideOf` but passed `external.auto_reply.suggestion.thread_id` raw, so `openSideChat` found no side chat; the Suggested reply badge on the anchor message was missing for the same reason. Server data was correct (checked on the `space` profile). The phone pairs the connection with the raw ID and was not affected.
 Fix (`46a27af`): `connections.ts` qualifies the suggestion Thread ID. Test: `apps/desktop/tests/connections.test.mjs` fails before and passes after. Released in desktop v0.1.163 (see [file-preview.md](file-preview.md)).
 
+### 2026-12-15 消息时间（Jamie「合并发布」）
+
+- 内容：Agent 说明、最终回复和直接回复显示 `HH:mm`；桥接 Session 的每条 Telegram 消息显示自己的时间（第 11 节）。
+- `main`：changx/hermes-app#13（合并 `14306d5`），发布提交和 tag `v0.1.165` 在 `1e720cc`。锁文件不变。
+- 插件 0.2.78（`external_message_times`）已安装为 `current`，下次 Gateway 重启后生效；tg-userbot `dd9108c` 两个 daemon 已重启。重启前写入的行只有整行时间。
+- Expo Go：只重启 `hermes-app-expo.service`（PID 1036172 → 4081036）。公网 iOS、Android manifest 返回 200，SDK 58.0.0；两个 launch asset 返回 200，含 `external-line-time` 和 `agent-message-time`。
+- iOS（TestFlight 安装）：签名更新 `8e8d4c5d-5f06-466f-8bc1-bc8cd7b841a7`，runtime `b32a4b59…`，提交 `1e720cc`，bundle 13,993,773 字节；公网 manifest 返回这个 id 和 `expo-signature`，bundle 含上述两个标记。已安装的 App 下次冷启动时下载。
+- 桌面 v0.1.165：Mac mini 构建，测试 367（290 通过，0 失败，77 跳过），audit 0；notarytool `Accepted`，staple 通过，`valid on disk`，`Developer ID Application: Nan Zhang (4R5932XFRV)`，`source=Notarized Developer ID`。第一次运行在最后的 scp 中断（SSH 断开）；重新复制更新 zip，`sha256sum -c` 通过后用 `--publish-built` 发布。Release 有 DMG（147,130,766 字节）和 `.sha256`，下载后校验通过；更新 feed：`0.1.164` → 200（0.1.165，zip sha256 `1cca4564…`，134,304,396 字节），`0.1.165` → 204。签名 App 的 12 个代码 SHA-256 与本机 tag 构建一致。
+- 回滚：客户端 `git revert -m 1 14306d5` 后只重启 Expo；iOS `publish.mjs rollback --platform ios --runtime b32a4b59c09764da6bb60618bb3513d46fe43d86 --to a1f65e3e-f2a6-4570-80f5-6b7bd73ece1d`；桌面发布更高版本（客户端不降级）。
+- 待验收：Gateway 重启后的真实对端消息；iPhone 与 Mac 上的显示效果。

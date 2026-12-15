@@ -171,7 +171,7 @@ Jamie 授权「合并发布」（2026-10-14）。功能提交 `0466580`，发布
 
 回滚：`git revert 0466580` 后推送 main，再一条命令执行 `git -C /opt/projects/jamie/hermes-app merge --ff-only -q origin/main && systemctl --user restart hermes-app-expo.service`；桌面可重装 v0.1.85。
 
-## 最新补充：显示 Agent 消息时间（隔离候选）
+## 最新补充：显示 Agent 消息时间（2026-12-15 发布，v0.1.165）
 
 Jamie 要求每条消息显示时间（2026-12-14）。此规则替代上文“隐藏 Agent 回复时间”的规则。
 
