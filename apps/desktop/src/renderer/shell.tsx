@@ -13,7 +13,8 @@ import { MessageContent } from "./message-content";
 import { ClickCopy } from "./click-copy";
 import { MessageToolbar, UserMessageCopy } from "./message-toolbar";
 import { workGroups, workIsExpanded, type WorkChoice, type WorkGroup } from "../../../../packages/client/src/workPresentation";
-import { chatClock, chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from "../../../../packages/client/src/chatPresentation";
+import { externalTimedLines } from "../../../../packages/client/src/externalChat";
+import { chatClock, lineClock, chatDateSeparators, hasWaitingRequest, needsWorkPlaceholder, processingWarning } from "../../../../packages/client/src/chatPresentation";
 import { compactToolCaption, toolPresentation } from "../../../../packages/client/src/toolPresentation";
 import { SessionPicker, type SearchScope } from './session-picker';
 import { pageSelection } from './find-bar';
@@ -97,6 +98,7 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
   /** Bridged Session (docs/external-chat.md): chat messages have Reply and file cards. */ reply?: boolean; filesDisabled?: boolean;
   /** The side chat that holds a waiting suggested reply (tg-userbot assist mode): its mark says so. */ suggested?: string }) => {
   const revealed = useRef(false);
+  const timedLines = useMemo(() => message.role === "assistant" ? externalTimedLines(message.text, message.lineTimes) : undefined, [message.role, message.text, message.lineTimes]);
   if (!hidden) revealed.current = true;
   // A never-opened process does not parse Markdown or initialize attachments.
   // After first reveal, folding preserves its mounted content and interaction state.
@@ -109,7 +111,12 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
   const warning = processingWarning(message.receiptState, message.processing);
   return <>{message.role === "user" && message.sender && !hidden && <p className="user-message-sender">{message.sender}</p>}<article hidden={hidden} data-result-ref={message.refSeq} className={`message message-${message.role}${continuation ? " message-continuation" : ""}${toolsOnly ? " message-tools-only" : ""}${finalReply ? " message-final" : ""}${message.optimistic ? " optimistic" : ""}${focused ? " message-focused" : ""}`}>
     {message.role !== "assistant" && message.role !== "user" && !continuation && hasTime && <p className="message-role"><time className="message-time" dateTime={timestamp.toISOString()}>{timeLabel}</time></p>}
-    <MessageContent text={message.text} lines={message.displayKind === "direct"} />
+    {timedLines
+      ? <div className="external-lines">{timedLines.map((line, index) => <div key={index} className="external-line">
+        <MessageContent text={line.text} />
+        {line.at !== undefined && <time className="message-time external-line-time" dateTime={new Date(line.at * 1000).toISOString()} title={new Date(line.at * 1000).toLocaleString()}>{lineClock(line.at, message.createdAt)}</time>}
+      </div>)}</div>
+      : <MessageContent text={message.text} lines={message.displayKind === "direct"} />}
     <div className="tool-records">{message.toolCalls.map((tool) => {
       const presentation = toolPresentation(tool.name);
       return <section className="tool-record" key={tool.id} aria-label={tool.label}>
@@ -119,6 +126,7 @@ const MessageRow = memo(({ message, continuation, hidden = false, focused = fals
     })}</div>
     {reply ? <ExternalMessageFiles files={message.files} attachments={message.attachments} disabled={filesDisabled} /> : message.attachments.map((attachment) => <AttachmentView key={attachment.id} attachment={attachment} />)}
     {message.actions?.length ? <ExternalMessageActions actions={message.actions} disabled={filesDisabled} /> : null}
+    {message.role === "assistant" && !toolsOnly && !timedLines && hasTime && <div className="agent-message-time"><time className="message-time" dateTime={timestamp.toISOString()} title={timestamp.toLocaleString()}>{chatClock(message.createdAt)}</time></div>}
     {finalReply && toolbar && message.refSeq !== undefined && <MessageToolbar message={message} canRetry={canRetry} running={running} branch={branch} sources={sources} side={side} toMain={toMain} reply={reply} />}
     {sides?.length ? <SideMark sides={sides} suggested={suggested} /> : null}
     {message.feedback && <div className="receipt">{message.feedback}</div>}

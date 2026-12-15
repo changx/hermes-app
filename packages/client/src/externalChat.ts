@@ -307,6 +307,30 @@ function segments(text: string): Segment[] {
   return result;
 }
 
+/** The outside chat's time of each message in an external row (plugin `external_message_times`): message id -> Unix seconds. */
+export type ExternalTimes = Readonly<Record<string, number>>;
+/** Valid entries of a message's `times`; `undefined` when none is valid. */
+export function parseExternalTimes(value: unknown): ExternalTimes | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [id, at] of Object.entries(value as Record<string, unknown>))
+    if (/^\d{1,15}$/.test(id) && typeof at === 'number' && Number.isFinite(at) && at >= 0 && at <= 1e11) result[id] = at;
+  return Object.keys(result).length ? result : undefined;
+}
+
+/** One part of an external row shown on its own line: a chat message with its time, or other text. */
+export type TimedLine = Readonly<{ text: string; at?: number }>;
+/** The row text split into its chat messages, each with the time from `times`. `undefined` when no message has a time,
+ * so the row shows as one text. A line without a head (text before the first message) has no time. */
+export function externalTimedLines(text: string, times: ExternalTimes | undefined): TimedLine[] | undefined {
+  if (!times) return undefined;
+  const parts = segments(text).map(segment => {
+    const at = segment.line ? times[String(segment.line.id)] : undefined;
+    return { text: segment.raw.join('\n').replace(/\s+$/, ''), ...(at === undefined ? {} : { at }) };
+  }).filter(part => part.text);
+  return parts.some(part => part.at !== undefined) ? parts : undefined;
+}
+
 /** The chat message lines in one message row, in order. */
 export const externalLines = (text: string): ExternalLine[] => segments(text).flatMap(segment => segment.line ? [segment.line] : []);
 

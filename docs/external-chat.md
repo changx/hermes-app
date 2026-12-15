@@ -173,6 +173,18 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 - 桌面：输入框上方的浅色列表，↑/↓ 选择，Enter 或 Tab 插入（菜单打开时 Enter 不发送），Esc 收起；也可以点击。输入法确认的 Enter 不拦截。iOS：输入框上方紧凑浅色列表，点一行插入，保留键盘。
 - 纯函数在 `packages/client/src/mentions.ts`；双端各自处理原生光标和菜单。共享 client 读取 capability、校验列表并按 Thread 缓存；桌面通过仅限当前页面的 `desktop:external-members` IPC 获取，手机使用该页所属连接。测试模拟服务端接口，真实 Telegram 联调及 Mac/iPhone 键盘、触摸效果待验收；没有发布或更新安装包。
 
+### 11. 每条消息的时间（2026-12-14，候选，未发布）
+
+Jamie（2026-12-14）：「tg-userbot 收到的对端消息，每条都要显示有时间」。
+
+- 桥接 Session 中，一行可以有几条 Telegram 消息（几条一起到达、Agent 运行中排队、新 Thread 的最近历史）。服务器给出 `times`（插件 `external_message_times`，tg-userbot 设计 §3.9）时，每条消息单独占一行，右侧显示它在 Telegram 的时间。
+- 时间格式：与这一行同一天显示 `HH:mm`；其他日期显示 `MM-DD HH:mm`；不是今年显示 `YYYY-MM-DD HH:mm`。按设备本地时区。读屏文字是 `Sent YYYY-MM-DD HH:mm`。
+- 编辑行（`#12 ✎ …`）显示编辑时间。删除行和 `— 最近 N 条历史 —` 这样没有时间的行不显示时间。
+- 有逐条时间的行不再显示整行时间。没有 `times` 的行（旧数据、旧插件）保持一段文字和一个整行时间。
+- 多行的消息（一条消息中有换行）仍在同一个块中，时间在第一行右侧。
+- 代码：`packages/client/src/externalChat.ts`（`parseExternalTimes`、`externalTimedLines`）、`chatPresentation.ts`（`lineClock`）；手机 `timeline.ts`（`lineTimes`）、`ChatTimeline.tsx`；桌面 `connection-service.ts`、`shell.tsx`、`styles.css`（`.external-line`）。
+- 测试：`packages/client/tests/external-times.test.mjs`；手机 `chat-row-renders.test.mjs`；桌面 `external-line-times.test.mjs`（含 Chromium 布局：时间在文字右侧、第一行、在消息框内，长消息在时间旁换行）。
+
 ## 不变的部分
 
 - 附件按钮照常显示。tg-userbot 还不能从主 Session 发附件，这时它回复一行错误，文本不发出。

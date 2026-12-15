@@ -654,6 +654,13 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .message-time { color: var(--app-muted); font-size: var(--app-font-size); font-weight: 400; }
 .message .user-message-time { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 5px; }
 .user-message-time .message-time { font-size: calc(var(--app-font-size) * .75); }
+.message .agent-message-time { display: flex; align-items: center; margin-top: 4px; }
+.agent-message-time .message-time { font-size: calc(var(--app-font-size) * .75); }
+.external-line { display: flex; align-items: baseline; gap: 10px; }
+.external-line .message-markdown { flex: 1; }
+.external-line .message-markdown > :first-child { margin-top: 0; }
+.external-line .message-markdown > :last-child { margin-bottom: 0; }
+.message .external-line-time { flex: none; font-size: calc(var(--app-font-size) * .75); font-variant-numeric: tabular-nums; }
 .user-message-copy { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--app-muted); cursor: pointer; }
 .user-message-copy:hover { background: var(--app-hover); color: var(--app-text); }
 .user-message-copy svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

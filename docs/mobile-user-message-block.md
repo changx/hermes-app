@@ -170,3 +170,14 @@ Jamie 授权「合并发布」（2026-10-14）。功能提交 `0466580`，发布
 - 待验收：iPhone、Android 与 Mac 上的按钮外观、点击手感和剪贴板结果。
 
 回滚：`git revert 0466580` 后推送 main，再一条命令执行 `git -C /opt/projects/jamie/hermes-app merge --ff-only -q origin/main && systemctl --user restart hermes-app-expo.service`；桌面可重装 v0.1.85。
+
+## 最新补充：显示 Agent 消息时间（隔离候选）
+
+Jamie 要求每条消息显示时间（2026-12-14）。此规则替代上文“隐藏 Agent 回复时间”的规则。
+
+- 手机和桌面：Agent 的公开说明、最终回复和直接回复在正文下方左侧显示 `HH:mm`，样式与用户消息时间相同（小号灰色）。
+- 只有工具记录的行不显示时间。没有存储时间的 Agent 行不显示时间。
+- 折叠的过程行不挂载，所以展开后才显示时间。
+- 用户消息、系统通知、日期分隔和目录时间不变。存储时间、消息身份和顺序不变。
+
+分支 `fix/agent-message-time`，基线 `5e539ff`。只改 `ChatTimeline.tsx`、桌面 `shell.tsx` 和 `styles.css`；不改插件、共享协议或 Hermes 核心。
