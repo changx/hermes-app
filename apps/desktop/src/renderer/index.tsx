@@ -8,6 +8,8 @@ import { initializeFontSize } from './font-preference';
 import { BrowserSidebar } from './browser-sidebar';
 import { FindBar } from './find-bar';
 import { RemoteScreenPage } from './remote-screen-page';
+import { FloatingSidebar } from './floating-sidebar';
+import { watchSidebarEdge } from './sidebar-edge';
 
 initializeFontSize();
 
@@ -20,13 +22,18 @@ if (settingsWindow) document.title = 'Settings';
 const RemoteScreenWindow = () => { const snapshot = useDesktopSnapshot(); return <RemoteScreenPage snapshot={snapshot} />; };
 const BrowserWindowPage = () => { const snapshot = useDesktopSnapshot(); return snapshot.browser ? <main className="browser-window-page"><BrowserSidebar state={snapshot.browser} visible mode="window" /></main> : null; };
 
+// Floating sidebar (docs/desktop-sidebar-float.md): its own page has a transparent background for the shadow strip.
+if (role === 'sidebar') document.documentElement.classList.add('floating-sidebar-page');
+// A Session page that starts at the window's left edge asks for the floating sidebar; the main process checks the place.
+if (role === 'tab') watchSidebarEdge(document, () => void window.hermesDesktop.sidebarEdge?.().catch(() => {}));
+
 const root = document.querySelector("#root");
 if (!(root instanceof HTMLElement)) throw new Error("Desktop root is unavailable");
 
 createRoot(root).render(
   <StrictMode>
     <ShellErrorBoundary>
-      {settingsWindow ? <SettingsWindow /> : role === 'browser' ? <BrowserWindowPage /> : role === 'remote-screen' ? <RemoteScreenWindow /> : <DesktopShell />}
+      {settingsWindow ? <SettingsWindow /> : role === 'sidebar' ? <FloatingSidebar /> : role === 'browser' ? <BrowserWindowPage /> : role === 'remote-screen' ? <RemoteScreenWindow /> : <DesktopShell />}
       {role === 'tab' && <FindBar />}
     </ShellErrorBoundary>
   </StrictMode>,

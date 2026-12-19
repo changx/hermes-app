@@ -249,8 +249,12 @@ export type BranchResult = Readonly<{ ok: true } | { ok: false; reason: 'busy' |
 /** `busy`: the source Session stayed busy for 10 minutes. */
 export type SideResult = Readonly<{ ok: true } | { ok: false; reason: 'busy' | 'unavailable' | 'failed' }>;
 export type ExportResult = Readonly<{ ok: true; saved: boolean } | { ok: false }>;
+/** Floating sidebar (docs/desktop-sidebar-float.md): on while the main window's sidebar is collapsed. */
+export type SidebarFloatState = Readonly<{ enabled: boolean; width: number }>;
+/** Floating sidebar actions that open a dialog in the main window (or keep the sidebar open). */
+export type SidebarCommand = Readonly<{ kind: 'pin' | 'search' | 'create-project' } | { kind: 'rename' | 'labels'; threadId: string } | { kind: 'project'; channelId: string }>;
 export type DesktopRuntimeInfo = Readonly<{
-  viewRole?: 'workspace' | 'tab' | 'settings' | 'browser' | 'remote-screen';
+  viewRole?: 'workspace' | 'tab' | 'settings' | 'browser' | 'remote-screen' | 'sidebar';
   platform: NodeJS.Platform;
   versions: Readonly<{ chrome: string; electron: string }>;
 }>;
@@ -390,6 +394,14 @@ export interface HermesDesktopApi {
   onRevealProject?(listener: (channelId: string) => void): () => void;
   /** The main window receives the sidebar shortcut (Cmd+B) from every page. */
   onToggleSidebar?(listener: () => void): () => void;
+  /** Floating sidebar (docs/desktop-sidebar-float.md). The main window reports whether its sidebar is collapsed and its width. */
+  setSidebarFloat?(state: SidebarFloatState): Promise<void>;
+  /** The pointer rests at the window's left edge (main window and Session pages). */
+  sidebarEdge?(): Promise<void>;
+  /** The floating sidebar asks the main window to open a dialog, or to keep the sidebar open. */
+  sidebarCommand?(command: SidebarCommand): Promise<void>;
+  /** The main window receives the floating sidebar's requests. */
+  onSidebarCommand?(listener: (command: SidebarCommand) => void): () => void;
   /** A Session page receives this when the app window becomes active. */
   onFocusComposer?(listener: () => void): () => void;
   /** The active Session page receives this for the todo shortcut (Shift+Cmd+L). */

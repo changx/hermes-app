@@ -1,4 +1,4 @@
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeImage, net, Notification, powerMonitor, protocol, shell } from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeImage, net, Notification, powerMonitor, protocol, screen, shell } from "electron";
 import { updateDraftPresence } from './draft-presence';
 import { DesktopBrowserSidebar, browserPartition } from './browser-sidebar';
 import { DesktopBrowserControl } from './browser-control';
@@ -26,6 +26,7 @@ import { pageMenuEntries, searchText, webSearchUrl, type PageMenuAction } from '
 import { DesktopSettingsWindow } from './settings-window';
 import { DesktopAppIcon } from './app-icon';
 import { SessionCardWindow, sessionCardRequest } from './session-card-window';
+import { SidebarFloat, sidebarCommand, sidebarFloatState } from './sidebar-float';
 import { askHttpAuth } from './http-auth-window';
 import type { DesktopSnapshot } from "../shared/desktop-api";
 import { snapshotDelta } from "../shared/snapshot-delta";
@@ -49,6 +50,8 @@ const SNAPSHOT_EVENT = "desktop:snapshot";
 let mainWindow: BrowserWindow | null = null;
 let publishedSnapshot: DesktopSnapshot | undefined;
 let tabs: DesktopTabManager | undefined;
+/** Floating sidebar over the Session pages while the main window's sidebar is collapsed (docs/desktop-sidebar-float.md). */
+let sidebarFloat: SidebarFloat | undefined;
 let browser: DesktopBrowserSidebar | undefined;
 let browserControl: DesktopBrowserControl | undefined;
 // One Cua Driver session for the app run: window snapshots must survive between Agent actions.
@@ -163,7 +166,9 @@ const trustedSender = (event: Electron.IpcMainInvokeEvent): void => {
 };
 /** The main window, or a separate browser window acting on its own Session's page. */
 const browserSender = (event: Electron.IpcMainInvokeEvent): void => { trustedSender(event); if (event.sender !== mainWindow?.webContents && !browser?.ownsWindow(event.sender)) throw new Error('Browser action required'); };
-const shellSender = (event: Electron.IpcMainInvokeEvent): void => { trustedSender(event); if (event.sender !== mainWindow?.webContents) throw new Error('Shell action required'); };
+/** The main window's page, or the floating sidebar's page, which acts for it. */
+const isShell = (contents: Electron.WebContents): boolean => contents === mainWindow?.webContents || !!sidebarFloat?.owns(contents);
+const shellSender = (event: Electron.IpcMainInvokeEvent): void => { trustedSender(event); if (!isShell(event.sender)) throw new Error('Shell action required'); };
 const settingsSender = (event: Electron.IpcMainInvokeEvent): void => { trustedSender(event); if (!settingsWindow.owns(event.sender) && event.sender !== mainWindow?.webContents) throw new Error('Settings action required'); };
 const target = (event: Electron.IpcMainInvokeEvent): string => { trustedSender(event); if (!tabs) throw new Error('Window unavailable'); return tabs.target(event.sender); };
 
@@ -227,6 +232,7 @@ const registerDesktopApi = (): void => {
     if (!state || !mainWindow || mainWindow.isDestroyed()) return;
     const unread = new Set(state.unread ?? []);
     const choose = (id: string | null) => void service.setActiveGroup(id).catch(() => {});
+    const release = sidebarFloat?.owns(event.sender) ? sidebarFloat.holdForMenu() : undefined;
     const choices = groupChoices(state, unread);
     // macOS pop-up button style: the checked group opens over the switcher at the sidebar's bottom.
     Menu.buildFromTemplate([
@@ -235,7 +241,7 @@ const registerDesktopApi = (): void => {
         enabled: !state.unavailable, accelerator: index < 9 ? `CmdOrCtrl+${index + 1}` : undefined, registerAccelerator: false, click: () => choose(choice.id) })),
       { type: 'separator' as const },
       { label: 'Edit Groups…', click: () => settingsWindow.open('groups') },
-    ]).popup({ window: mainWindow, ...menuPosition(x, y), positioningItem: Math.max(0, choices.findIndex(choice => choice.active)) });
+    ]).popup({ window: mainWindow, ...menuPosition(x, y), positioningItem: Math.max(0, choices.findIndex(choice => choice.active)), callback: () => release?.() });
   });
   handle('desktop:get-app-icon', event => { settingsSender(event); return appIcon.state(); });
   handle('desktop:set-app-icon', (event, icon: unknown) => { settingsSender(event); return appIcon.set(icon); });
@@ -375,7 +381,7 @@ const registerDesktopApi = (): void => {
   handle('desktop:thread-usage', async (event, id: unknown) => {
     trustedSender(event); const threadId = text(id, 200), page = tabs?.sender(event.sender);
     if (page) { if (threadId !== target(event)) throw new Error('Tab target mismatch'); }
-    else if (event.sender !== mainWindow?.webContents) throw new Error('Shell action required');
+    else if (!isShell(event.sender)) throw new Error('Shell action required');
     return service.threadUsage(threadId);
   });
   // Member lists belong to the requesting Session page, never another tab/connection.
@@ -388,23 +394,25 @@ const registerDesktopApi = (): void => {
   // The renderer builds the items; only the chosen id comes back. A Session page gives view coordinates.
   handle('desktop:context-menu', (event, items: unknown, x: unknown, y: unknown) => {
     trustedSender(event); const page = tabs?.sender(event.sender);
-    if (event.sender !== mainWindow?.webContents && page?.kind !== 'session') throw new Error('Shell action required');
+    if (!isShell(event.sender) && page?.kind !== 'session') throw new Error('Shell action required');
     const entries = contextMenuItems(items), owner = mainWindow;
     if (!owner || owner.isDestroyed()) return null;
+    // A menu of the floating sidebar keeps it shown until the menu closes.
+    const release = sidebarFloat?.owns(event.sender) ? sidebarFloat.holdForMenu() : undefined;
     if (page && Number.isFinite(x) && Number.isFinite(y)) { const origin = tabs!.contentOrigin(); x = (x as number) + origin.x; y = (y as number) + origin.y; }
     return new Promise<string | null>(resolve => {
       let settled = false; const finish = (id: string | null) => { if (!settled) { settled = true; resolve(id); } };
       Menu.buildFromTemplate(entries.map(item => 'separator' in item ? { type: 'separator' as const } : { label: item.label, enabled: item.enabled !== false,
         ...(item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }), click: () => finish(item.id) }))
         // macOS can report the close before the click; a short wait lets the click win.
-        .popup({ window: owner, ...menuPosition(x, y), callback: () => setTimeout(() => finish(null), 150) });
+        .popup({ window: owner, ...menuPosition(x, y), callback: () => { release?.(); setTimeout(() => finish(null), 150); } });
     });
   });
   handle('desktop:complete-new-tab', event => { trustedSender(event); tabs?.complete(event.sender); });
   // Automations: the sidebar lists and opens jobs; an Automation tab reads only its own job.
   handle('desktop:list-automations', (event, value: unknown) => {
     trustedSender(event);
-    if (event.sender !== mainWindow?.webContents && !tabs?.isAutomationList(event.sender)) throw new Error('Shell action required');
+    if (!isShell(event.sender) && !tabs?.isAutomationList(event.sender)) throw new Error('Shell action required');
     if (value === undefined) return service.automations();
     const input = object(value), cursors: Record<string, string> = {};
     if (Object.keys(input).length > 20) throw new Error('Invalid desktop request');
@@ -450,7 +458,7 @@ const registerDesktopApi = (): void => {
   });
   handle('desktop:open-automation', (event, id: unknown, title: unknown) => {
     trustedSender(event);
-    if (event.sender !== mainWindow?.webContents && !tabs?.isAutomationList(event.sender)) throw new Error('Shell action required');
+    if (!isShell(event.sender) && !tabs?.isAutomationList(event.sender)) throw new Error('Shell action required');
     tabs?.openAutomation(text(id, 300), text(title, 400));
   });
   handle('desktop:get-automation', async (event, before: unknown) => {
@@ -460,6 +468,25 @@ const registerDesktopApi = (): void => {
     const page = await service.automation(tab.automationId, before as number | undefined);
     if (page.state === 'ok' && before === undefined) manager.setTabTitle(tab, page.automation.name);
     return page;
+  });
+  // Floating sidebar (docs/desktop-sidebar-float.md). Only the main window's page turns it on or off.
+  handle('desktop:sidebar-float', (event, value: unknown) => {
+    trustedSender(event); if (event.sender !== mainWindow?.webContents) throw new Error('Shell action required');
+    sidebarFloat?.configure(sidebarFloatState(value));
+  });
+  // The pointer at the window's left edge: the main window's page, or the active Session page while it starts there.
+  handle('desktop:sidebar-edge', event => {
+    trustedSender(event);
+    if (event.sender === mainWindow?.webContents || tabs?.atLeftEdge(event.sender)) sidebarFloat?.edge();
+  });
+  // The floating sidebar's dialogs open in the main window; only a validated kind and ID cross.
+  handle('desktop:sidebar-command', (event, value: unknown) => {
+    trustedSender(event); if (!sidebarFloat?.owns(event.sender)) throw new Error('Sidebar action required');
+    const command = sidebarCommand(value);
+    sidebarFloat.hide();
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (command.kind !== 'pin') mainWindow.webContents.focus();
+    mainWindow.webContents.send('desktop:sidebar-command', command);
   });
   handle('desktop:content-bounds', (event, value: unknown) => { shellSender(event); const bounds = object(value); tabs?.setBounds({ x: Number(bounds.x), y: Number(bounds.y), width: Number(bounds.width), height: Number(bounds.height), visible: bounds.visible === true }); });
   handle("desktop:open-session-link", (event, value: unknown) => {
@@ -682,7 +709,7 @@ const createMainWindow = (): BrowserWindow => {
       return browserPartition(tab?.connectionKey, channel);
     },
   });
-  tabs = new DesktopTabManager(window, service, __dirname, contents => {
+  const secureTabPage = (contents: Electron.WebContents): void => {
     contents.session.setPermissionCheckHandler(() => false);
     contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     contents.on('will-attach-webview', event => event.preventDefault());
@@ -690,8 +717,13 @@ const createMainWindow = (): BrowserWindow => {
     contents.on('will-navigate', (event, url) => { if (parseSessionLink(url)) { event.preventDefault(); service.openSessionLink(url); } else if (!isSameDocumentNavigation(contents.getURL(), url)) event.preventDefault(); });
     contents.on('will-redirect', event => event.preventDefault());
     attachPageMenu(contents);
-  }, browser, () => settingsWindow.open(), () => browserControl?.sync());
+  };
+  tabs = new DesktopTabManager(window, service, __dirname, secureTabPage, browser, () => settingsWindow.open(), () => browserControl?.sync());
   tabs.updateReady = updateReadyVersion(updater.state);
+  sidebarFloat = new SidebarFloat({ window, directory: __dirname, secure: secureTabPage, shortcuts: contents => tabs?.attachShortcuts(contents),
+    snapshot: () => tabs?.snapshot() ?? service.snapshot(), pointer: () => screen.getCursorScreenPoint(),
+    restoreFocus: () => tabs?.focusActivePage(), hidden: () => sessionCard.hide() });
+  tabs.float = sidebarFloat;
   window.on('focus', () => { browserControl?.sync(); tabs?.windowFocused(); }); window.on('blur', () => browserControl?.sync());
 
   window.webContents.session.setPermissionCheckHandler(() => false);
@@ -713,11 +745,15 @@ const createMainWindow = (): BrowserWindow => {
   window.once("ready-to-show", () => { window.show(); sessionCard.prepare(); });
   // The card belongs to a row at a fixed place; any window change closes it.
   for (const name of ['blur', 'move', 'resize', 'minimize', 'hide', 'enter-full-screen', 'leave-full-screen'] as const) window.on(name as 'blur', () => sessionCard.hide());
+  // The floating sidebar belongs to the pointer at the window's left edge; a window change hides it.
+  for (const name of ['resize', 'minimize', 'hide', 'enter-full-screen', 'leave-full-screen'] as const) window.on(name as 'resize', () => sidebarFloat?.hide());
+  window.on('blur', () => sidebarFloat?.blur());
   // Tear down in "closed" only: a "close" can still be cancelled, and a cancelled close must leave working tabs.
   window.on("closed", () => {
     if (mainWindow !== window) return;
     mainWindow = null;
     settingsWindow.close(); sessionCard.dispose(); remoteScreens.dispose();
+    sidebarFloat?.dispose(); sidebarFloat = undefined;
     tabs?.dispose(); tabs = undefined; browser = undefined;
     publishedSnapshot = undefined;
     service.closeSessionPages();

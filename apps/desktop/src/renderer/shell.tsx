@@ -372,7 +372,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
     drafts.set(threadId, next); setText(next);
     requestAnimationFrame(() => { const field = input.current; if (!field) return; field.focus({ preventScroll: true }); field.setSelectionRange(next.length, next.length); field.scrollTop = field.scrollHeight; });
   }), [threadId]);
-  // The textarea is disabled while a send/upload runs, which drops focus. Restore it afterwards.
+  // The textarea is disabled only without a Session; focus that was asked for meanwhile comes back afterwards.
   useEffect(() => {
     if (busy || !restoreFocus.current) return;
     restoreFocus.current = false;
@@ -391,16 +391,22 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   }, [text]);
   const update = (value: string) => { setText(value); if (threadId) drafts.set(threadId, value); };
   const finish = () => { working.current = false; if (mounted.current) setBusy(false); };
+  // Typing never depends on the network (docs/desktop-sidebar-float.md): the message leaves the composer at once
+  // and the textarea stays editable while it is saved. If it could not be saved, it comes back before any new text.
   const submit = async () => {
     if (!threadId || working.current || (!text.trim() && !attachments.length)) return;
-    restoreFocus.current = document.activeElement === input.current;
+    const sentText = text, sentAttachments = attachments;
     working.current = true; setBusy(true); setError("");
+    drafts.delete(threadId); draftAttachments.delete(threadId); setText(""); setAttachments([]);
     try {
-      await window.hermesDesktop.sendMessage({ text, attachmentIds: attachments.map(({ id }) => id) });
+      await window.hermesDesktop.sendMessage({ text: sentText, attachmentIds: sentAttachments.map(({ id }) => id) });
       if (mounted.current) onQueued();
-      drafts.delete(threadId); draftAttachments.delete(threadId);
-      if (mounted.current) { setText(""); setAttachments([]); }
-    } catch { if (mounted.current) setError("Your message could not be saved. Your draft is still here."); }
+    } catch {
+      const typed = drafts.get(threadId) ?? "", next = typed.trim() ? `${sentText.replace(/\s+$/, "")}\n\n${typed}` : sentText;
+      const files = [...sentAttachments, ...(draftAttachments.get(threadId) ?? [])];
+      drafts.set(threadId, next); draftAttachments.set(threadId, files);
+      if (mounted.current) { setText(next); setAttachments(files); setError("Your message could not be saved. Your draft is still here."); }
+    }
     finally { finish(); }
   };
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -486,7 +492,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
     {/* ChatGPT-style input card: attachments, borderless textarea, then a tool row with plus and a round send button. */}
     <div className="composer-box" onClick={event => { if (event.target === event.currentTarget || event.target === toolbar.current) input.current?.focus(); }}>
       {attachments.length ? <div className="composer-attachments">{attachments.map(item => <span className="composer-attachment" key={item.id}><AttachmentThumbnail attachment={item} />{item.name}<button type="button" disabled={busy} aria-label={`Remove ${item.name}`} onClick={() => remove(item)}>×</button><button type="button" aria-label={`Preview ${item.name}`} onClick={() => { setError(''); void window.hermesDesktop.previewAttachment(item.id).catch(() => { if (mounted.current) setError('The file could not be previewed.'); }); }}>Preview</button></span>)}</div> : null}
-      <textarea ref={input} rows={1} aria-label="Message" placeholder={target ? target.placeholder : threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId || busy} value={text} onChange={event => { update(event.target.value); mentions.syncSelection(); }} onSelect={mentions.syncSelection} onFocus={mentions.onFocus} onBlur={mentions.onBlur} aria-controls={mentions.controls} aria-expanded={!!mentions.controls} aria-autocomplete={mentions.controls ? "list" : undefined} aria-activedescendant={mentions.activeDescendant} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
+      <textarea ref={input} rows={1} aria-label="Message" placeholder={target ? target.placeholder : threadId ? "Message Hermes" : "Choose a thread to write a message"} disabled={!threadId} value={text} onChange={event => { update(event.target.value); mentions.syncSelection(); }} onSelect={mentions.syncSelection} onFocus={mentions.onFocus} onBlur={mentions.onBlur} aria-controls={mentions.controls} aria-expanded={!!mentions.controls} aria-autocomplete={mentions.controls ? "list" : undefined} aria-activedescendant={mentions.activeDescendant} onKeyDown={keyDown} onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); safely(attach(namePastedFiles(files, attachments.map(({ name }) => name)))); } }} />
       <div className="composer-toolbar" ref={toolbar}>
         <button type="button" className="attach-button" onClick={() => safely(attach())} disabled={!threadId || busy || attachments.length >= 8} aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
         {target && <span className="composer-target" role="note" aria-label={target.hint} data-tooltip={target.hint}><MessageIcon name="plane" /><span className="composer-target-name">{target.label}</span><span className="composer-target-account">{target.sender}</span></span>}
@@ -498,7 +504,7 @@ const Composer = ({ snapshot, onQueued }: { snapshot: DesktopSnapshot; onQueued(
   </footer>;
 };
 
-export const DesktopShellView = ({ snapshot, viewRole: requestedRole = typeof window !== 'undefined' ? window.hermesDesktop?.getRuntimeInfo?.()?.viewRole ?? 'tab' : 'tab' }: { snapshot: DesktopSnapshot; viewRole?: 'workspace' | 'tab' | 'settings' | 'browser' | 'remote-screen' }) => {
+export const DesktopShellView = ({ snapshot, viewRole: requestedRole = typeof window !== 'undefined' ? window.hermesDesktop?.getRuntimeInfo?.()?.viewRole ?? 'tab' : 'tab' }: { snapshot: DesktopSnapshot; viewRole?: 'workspace' | 'tab' | 'settings' | 'browser' | 'remote-screen' | 'sidebar' }) => {
   // The Settings window renders SettingsPage from index.tsx and never mounts this shell.
   const viewRole: 'workspace' | 'tab' = requestedRole === 'workspace' ? 'workspace' : 'tab';
   const [sendVersion, setSendVersion] = useState(0);

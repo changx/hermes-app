@@ -1136,3 +1136,10 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .native-sidebar .tree-thread.tree-side { min-height: calc(var(--sidebar-row) - 4px); padding-top: 4px; padding-bottom: 4px; }
 .tree-side-icon { display: inline-flex; flex: none; margin-right: -2px; }
 .tree-thread.tree-side { padding-top: 6px; padding-bottom: 6px; font-size: calc(var(--app-font-size) - 1px); }
+
+/* Floating sidebar (docs/desktop-sidebar-float.md): its own native view over the Session page. The view is 16px
+   wider than the sidebar; that strip is transparent and shows the sidebar's shadow. */
+html.floating-sidebar-page, html.floating-sidebar-page body, html.floating-sidebar-page #root { background: transparent; }
+html.floating-sidebar-page body { min-width: 0; }
+.floating-sidebar { position: relative; height: 100%; width: 100%; }
+.floating-sidebar-panel { width: var(--sidebar-width); height: 100%; box-shadow: 0 0 14px rgba(15, 23, 42, .16), 2px 0 4px rgba(15, 23, 42, .06); }

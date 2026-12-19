@@ -1241,7 +1241,9 @@ export class DesktopConnectionService {
     if (this.client !== client || this.connection !== connection) throw new Error('The message was saved for the previous connection');
     this.outbox.push(pending);
     this.changed();
-    await this.deliver(pending);
+    // Saved on this device: the composer is free at once, like startThread. Delivery waits for the network in the
+    // background, reports its own errors and retries from the outbox.
+    void this.deliver(pending).catch(() => this.actionError("This message could not be sent. Your message is still saved on this device."));
   }
 
   async retryMessage(clientMessageId: string, threadId = this.selectedThreadId): Promise<void> {

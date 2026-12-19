@@ -41,6 +41,11 @@ async function mount(snapshot, api = {}) {
   return tree;
 }
 const input = tree => tree.root.findByProps({ 'aria-label': 'Message' });
+// sendMessage returns once the message is saved on this device; delivery runs in the background.
+async function delivered(service) {
+  for (let i = 0; i < 100 && service.delivering.size; i++) await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+}
 
 test('desktop projects sender labels and stripped display/copy text without altering wire history or legacy rows', async () => {
   const f = fixture();
@@ -68,7 +73,7 @@ test('desktop member rejection retains read access and original send, and never 
   const f = fixture();
   const original = { text: '  keep my draft\n中文  ', attachmentIds: [], clientMessageId: 'desktop:123e4567-e89b-12d3-a456-000000000001' };
   try {
-    await f.service.sendMessage(original);
+    await f.service.sendMessage(original); await delivered(f.service);
     assert.equal(f.sends, 1); assert.equal(f.closed, 0);
     assert.equal(f.service.snapshot('th_member', false).connectionState, 'online');
     assert.equal(f.service.snapshot('th_member', false).errorMessage, undefined, 'do not advise re-pairing a readable device');
@@ -98,7 +103,7 @@ test('ordinary revoked credentials still block the connection rather than claimi
     const f = fixture();
     f.client.send = async () => { throw new HttpError(status); };
     try {
-      await f.service.sendMessage({ text: 'hello', attachmentIds: [] });
+      await f.service.sendMessage({ text: 'hello', attachmentIds: [] }); await delivered(f.service);
       assert.equal(f.closed, 1);
       assert.equal(f.service.snapshot('th_member', false).connectionState, 'blocked');
       assert.match(f.service.snapshot('th_member', false).errorMessage, /no longer authorized/);
@@ -135,5 +140,35 @@ test('late member failure does not replace newer desktop draft text', async () =
     f.service.outbox = [{ version: 1, id: 'older', threadId: 'th_member_newer', text: 'older draft', attachmentIds: [], createdAt: 1000, state: 'blocked', blockedReason: 'device_not_bound' }];
     await act(async () => tree.update(React.createElement(DesktopShellView, { snapshot: f.service.snapshot('th_member_newer', false), viewRole: 'tab' })));
     assert.equal(input(tree).props.value, 'newer draft');
+  } finally { await act(async () => tree.unmount()); }
+});
+
+test('sendMessage returns once the message is saved on this device, while the network send still waits', async () => {
+  const f = fixture(); let release;
+  f.client.send = () => new Promise(resolve => { release = resolve; });
+  try {
+    const id = 'desktop:123e4567-e89b-12d3-a456-000000000009';
+    await f.service.sendMessage({ text: 'typed offline', attachmentIds: [], clientMessageId: id });
+    assert.equal(f.saved.get(id)?.text, 'typed offline', 'saved in the outbox before the call returns');
+    assert.ok(f.service.delivering.has(id), 'the network send still runs in the background');
+    for (let i = 0; i < 20 && !release; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof release, 'function', 'the background delivery reached the network send');
+    assert.ok(f.service.delivering.has(id), 'and it still waits for the network');
+  } finally { clearTimeout(f.service.outboxTimer); }
+});
+
+test('the composer stays editable while a send runs; an unsaved message comes back before newer text', async () => {
+  const f = fixture(); let reject;
+  const tree = await mount({ ...f.service.snapshot('th_member', false), draftIdentity: undefined, tabActive: true },
+    { sendMessage: () => new Promise((_, no) => { reject = no; }) });
+  try {
+    await act(async () => input(tree).props.onChange({ target: { value: 'first' } }));
+    await act(async () => tree.root.findByProps({ 'aria-label': 'Send message' }).props.onClick());
+    assert.equal(input(tree).props.disabled, false, 'typing does not wait for the send');
+    assert.equal(input(tree).props.value, '', 'the sent text left the composer');
+    await act(async () => input(tree).props.onChange({ target: { value: 'second' } }));
+    assert.equal(input(tree).props.value, 'second');
+    await act(async () => { reject(new Error('not saved')); });
+    assert.equal(input(tree).props.value, 'first\n\nsecond');
   } finally { await act(async () => tree.unmount()); }
 });

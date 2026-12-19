@@ -15,6 +15,11 @@ export function NewSessionPage({ snapshot }: { snapshot: DesktopSnapshot }) {
   const [project, setProject] = useState(preferred ?? projects[0]?.id ?? '');
   const [message, setMessage] = useState(''), [files, setFiles] = useState<readonly File[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [attempted, setAttempted] = useState(false);
+  // The text is fixed once a save of this message (with its message ID) has started: a retry must send the same text.
+  // A failure before that (for example no network while the session is created) leaves it editable.
+  const [textLocked, setTextLocked] = useState(false);
+  // Typing goes on while the session is created; the save uses the text at that moment.
+  const latestMessage = useRef(message); latestMessage.current = message;
   const thread = useRef<string | undefined>(undefined), uploads = useRef<readonly DesktopAttachment[]>([]), saved = useRef(false);
   const threadId = useRef(`th_${crypto.randomUUID().replaceAll('-', '')}`), messageId = useRef(`desktop:${crypto.randomUUID()}`);
   const working = useRef(false), picker = useRef<HTMLInputElement>(null);
@@ -48,6 +53,7 @@ export function NewSessionPage({ snapshot }: { snapshot: DesktopSnapshot }) {
       if (!thread.current && !files.length && message.trim() && !(modelKey && threadModelRequest(models, modelChoice))) {
         // Text only, default model: nothing to confirm. The first message is saved in the outbox,
         // this tab becomes the session at once, and the server creates it in the background.
+        setTextLocked(true);
         thread.current = await window.hermesDesktop.startThread({ channelId: project, title: automation ? 'New automation' : 'New topic',
           clientThreadId: threadId.current, text: message, clientMessageId: messageId.current });
         saved.current = true;
@@ -74,8 +80,11 @@ export function NewSessionPage({ snapshot }: { snapshot: DesktopSnapshot }) {
       if (files.length && !uploads.current.length) uploads.current = await window.hermesDesktop.uploadDroppedFiles(files, thread.current);
       if (!saved.current) {
         const owner = await window.hermesDesktop.getSnapshot();
-        if (owner.draftIdentity) await window.hermesDesktop.saveLocalDraft(owner.draftIdentity, thread.current, { text: message, attachments: uploads.current });
-        await window.hermesDesktop.sendMessage({ text: message, attachmentIds: uploads.current.map(a => a.id), clientMessageId: messageId.current });
+        const text = latestMessage.current;
+        if (!text.trim() && !uploads.current.length) throw new Error('Write a message or add an attachment before sending.');
+        setTextLocked(true);
+        if (owner.draftIdentity) await window.hermesDesktop.saveLocalDraft(owner.draftIdentity, thread.current, { text, attachments: uploads.current });
+        await window.hermesDesktop.sendMessage({ text, attachmentIds: uploads.current.map(a => a.id), clientMessageId: messageId.current });
         saved.current = true;
       }
       await window.hermesDesktop.completeNewTab();
@@ -111,7 +120,7 @@ export function NewSessionPage({ snapshot }: { snapshot: DesktopSnapshot }) {
         <div><button type="button" onClick={() => { setConfirmation(''); setModelLocked(false); }}>Cancel</button>
           <button type="button" onClick={() => { void submit(true); }}>Use this model</button></div>
       </div>}
-      <textarea autoFocus aria-label="First message" placeholder={automation ? 'What should run, and when?' : 'What would you like to work on?'} rows={12} maxLength={100_000} value={message} disabled={busy || attempted} onChange={event => setMessage(event.target.value)} onPaste={event => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); choose(namePastedFiles(items, files.map(({ name }) => name))); } }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
+      <textarea autoFocus aria-label="First message" placeholder={automation ? 'What should run, and when?' : 'What would you like to work on?'} rows={12} maxLength={100_000} value={message} disabled={textLocked} onChange={event => setMessage(event.target.value)} onPaste={event => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); choose(namePastedFiles(items, files.map(({ name }) => name))); } }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
       <input ref={picker} type="file" hidden multiple onChange={event => { choose([...event.target.files ?? []]); event.target.value = ''; }} />
       {!!files.length && <ul className="session-files">{files.map((file, index) => <li key={index}><AttachmentThumbnail file={file} /><span className="session-file-name">{file.name}</span><button type="button" disabled={busy || attempted} aria-label={`Remove ${file.name}`} onClick={() => setFiles(old => old.filter((_, i) => i !== index))}>×</button><button type="button" aria-label={`Preview ${file.name}`} disabled={busy || attempted} onClick={() => { setError(''); void window.hermesDesktop.previewLocalFile(file).catch(() => setError('The file could not be previewed.')); }}>Preview</button></li>)}</ul>}
       {error && <p role="alert">{error}</p>}

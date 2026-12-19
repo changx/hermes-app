@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import { ErrorBanner } from './error-banner';
 import { UpdateReadyButton } from './update-ready';
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, loadSidebarWidth, MIN_SIDEBAR_WIDTH, saveSidebarWidth, sidebarMaximum } from './sidebar-width';
+import { watchSidebarEdge } from './sidebar-edge';
 import { automaticBrowserWidth, browserMaximum, clampBrowserWidth, loadBrowserWidth, MIN_BROWSER_WIDTH, saveBrowserWidth } from './browser-width';
 
 /**
@@ -164,7 +165,25 @@ export function NativeWorkspace({ snapshot, draftThreads, onEditLabels, onRename
   // The edge button and Cmd+B: a narrow window with an open preview closes the preview to make room for the sidebar.
   const toggleSidebar = () => { if (sidebarHidden && browserOpen && availableWidth < 1100) invoke(front === 'browser' || !front ? window.hermesDesktop.browserAction('close') : window.hermesDesktop.closeSidePanel(front)); setCollapsed(!sidebarHidden); };
   const latestToggleSidebar = useRef(toggleSidebar); latestToggleSidebar.current = toggleSidebar;
+  const latestHidden = useRef(sidebarHidden); latestHidden.current = sidebarHidden;
   useEffect(() => window.hermesDesktop.onToggleSidebar?.(() => { if (!document.querySelector('dialog[open]')) latestToggleSidebar.current(); }), []);
+  // Floating sidebar (docs/desktop-sidebar-float.md): while the sidebar is collapsed, the pointer at the left edge shows it over the page.
+  // The main process owns the floating view; this page reports the state and receives its dialog requests.
+  const floatEnabled = sidebarHidden && !overlayOpen;
+  useEffect(() => { void window.hermesDesktop.setSidebarFloat?.({ enabled: floatEnabled, width: sidebarWidth }).catch(() => {}); }, [floatEnabled, sidebarWidth]);
+  useEffect(() => () => { void window.hermesDesktop.setSidebarFloat?.({ enabled: false, width: latestWidth.current }).catch(() => {}); }, []);
+  useEffect(() => floatEnabled ? watchSidebarEdge(document, () => void window.hermesDesktop.sidebarEdge?.().catch(() => {})) : undefined, [floatEnabled]);
+  const commands = useRef({ onEditLabels, onRename, onProjectOptions, onCreateProject, onSearch, threads: snapshot.threads });
+  commands.current = { onEditLabels, onRename, onProjectOptions, onCreateProject, onSearch, threads: snapshot.threads };
+  useEffect(() => window.hermesDesktop.onSidebarCommand?.(command => {
+    const run = commands.current, thread = 'threadId' in command ? run.threads.find(row => row.id === command.threadId) : undefined;
+    if (command.kind === 'pin') { if (latestHidden.current && !document.querySelector('dialog[open]')) latestToggleSidebar.current(); }
+    else if (command.kind === 'search') run.onSearch?.();
+    else if (command.kind === 'create-project') run.onCreateProject();
+    else if (command.kind === 'project') run.onProjectOptions(command.channelId);
+    else if (command.kind === 'rename' && thread) run.onRename?.(thread);
+    else if (command.kind === 'labels' && thread) run.onEditLabels(thread);
+  }), []);
   // One IPC per real change: the effect re-runs and the ResizeObserver often report the same rectangle.
   const sentBounds = useRef('');
   useEffect(() => {

@@ -28,6 +28,8 @@ export class DesktopTabManager {
   /** The downloaded update version while it waits for a restart (title-bar button); else undefined. */
   updateReady?: string;
   readonly draftThreads = new Set<string>();
+  /** Floating sidebar (docs/desktop-sidebar-float.md): its page acts like the main window's page and gets its snapshot. */
+  float?: { owns(contents: WebContents): boolean; publish(shell: DesktopSnapshot): void };
   private revision = 0;
   /** Changes after a job is deleted, so the Automations lists reload. */
   private automationsVersion = 0;
@@ -91,7 +93,7 @@ export class DesktopTabManager {
       // Find in page: Cmd+F opens the find bar, Cmd+G / Shift+Cmd+G go to the next / previous match,
       // Cmd+E finds the selected text. From the main window they act on the active tab's page.
       // Pages in the browser panel keep these keys for themselves.
-      if ((key === 'f' || key === 'g' || (key === 'e' && !input.shift)) && (contents === this.window.webContents || this.sender(contents))) {
+      if ((key === 'f' || key === 'g' || (key === 'e' && !input.shift)) && (this.isShellPage(contents) || this.sender(contents))) {
         const action = key === 'f' ? 'open' : key === 'e' ? 'selection' : input.shift ? 'previous' : 'next';
         if (this.find(contents, action)) event.preventDefault();
         return;
@@ -287,6 +289,10 @@ export class DesktopTabManager {
     if (!tab || tab.kind !== 'session' || !this.bounds.visible || tab.view.webContents.isDestroyed()) return;
     tab.view.webContents.focus(); tab.view.webContents.send('desktop:focus-composer');
   }
+  /** The main window's page, or the floating sidebar's page that acts for it. */
+  isShellPage(contents: WebContents): boolean { return contents === this.window.webContents || !!this.float?.owns(contents); }
+  /** The floating sidebar hid while it had the keyboard focus: the active page takes it back. */
+  focusActivePage(): void { if (!this.closed) this.focusActive(); }
   /** Focuses the active tab's page; with no shown tab, the main window, so keyboard shortcuts keep working. */
   private focusActive(): void {
     const tab = this.activeTabId ? this.tabs.get(this.activeTabId) : undefined;
@@ -405,6 +411,11 @@ export class DesktopTabManager {
     this.sideBounds = { x, y, width: Math.min(width - x, Math.round(bounds.width)), height: Math.min(height - y, Math.round(bounds.height)), visible: bounds.visible === true };
     this.layout();
   }
+  /** The active tab's page (not a side chat panel) starts at the window's left edge: the sidebar is collapsed. */
+  atLeftEdge(contents: WebContents): boolean {
+    const tab = this.sender(contents);
+    return !!tab && !tab.parentId && tab.id === this.activeTabId && this.bounds.visible && this.bounds.x <= 1;
+  }
   /** Window content position of the Session pages; a page's menu coordinates are relative to it. */
   contentOrigin(): { x: number; y: number } { return { x: this.bounds.x, y: this.bounds.y }; }
   /** Opens the search of the main window, over the whole window. `text` fills the keyword. */
@@ -415,7 +426,7 @@ export class DesktopTabManager {
   /** The page that shows the find bar for `contents`: its own tab page, or the active tab for the main window. */
   findTarget(contents: WebContents): Tab | undefined {
     const own = this.sender(contents);
-    const tab = own ?? (contents === this.window.webContents && this.activeTabId ? this.tabs.get(this.activeTabId) : undefined);
+    const tab = own ?? (this.isShellPage(contents) && this.activeTabId ? this.tabs.get(this.activeTabId) : undefined);
     return tab && tab.id === this.activeTabId && this.bounds.visible && !tab.view.webContents.isDestroyed() ? tab : undefined;
   }
   /** Sends a find request to the page of `contents` and gives that page the keyboard focus. False when no page can find. */
@@ -428,7 +439,7 @@ export class DesktopTabManager {
   sender(contents: WebContents): Tab | undefined { return [...this.tabs.values()].find(tab => tab.view.webContents === contents) ?? this.panelOf(contents); }
   authorize(contents: WebContents, frameUrl: string | undefined): Tab | undefined {
     if (frameUrl !== contents.getURL()) throw new Error('Untrusted desktop request');
-    if (contents === this.window.webContents) return undefined;
+    if (this.isShellPage(contents)) return undefined;
     const tab = this.sender(contents);
     if (!tab || !this.service.hasConnection(tab.connectionKey)) throw new Error('Untrusted desktop request');
     return tab;
@@ -527,6 +538,7 @@ export class DesktopTabManager {
     const title = windowTitle(shell.tabs?.find(tab => tab.id === shell.activeTabId)?.title);
     if (this.window.getTitle() !== title) this.window.setTitle(title);
     this.window.webContents.send('desktop:snapshot', this.baseline ? snapshotDelta(this.baseline, shell) : shell); this.baseline = shell;
+    this.float?.publish(shell);
     for (const tab of [...this.tabs.values(), ...this.panels.values()]) {
       if (tab.view.webContents.isDestroyed()) continue;
       const next = this.snapshot(tab.view.webContents);

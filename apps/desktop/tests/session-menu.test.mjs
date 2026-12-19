@@ -57,8 +57,10 @@ test('the context-menu IPC serves the main window and Session pages only; the si
   const main = await readFile(new URL('../src/main/index.ts', import.meta.url), 'utf8');
   const panel = await readFile(new URL('../src/renderer/navigation-panel.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
-  // Only the main window or a Session tab may open a menu; a Session page's view coordinates move to window coordinates.
-  assert.match(main, /handle\('desktop:context-menu', \(event, items: unknown, x: unknown, y: unknown\) => \{\s*trustedSender\(event\); const page = tabs\?\.sender\(event\.sender\);\s*if \(event\.sender !== mainWindow\?\.webContents && page\?\.kind !== 'session'\) throw new Error\('Shell action required'\);\s*const entries = contextMenuItems\(items\)/);
+  // Only the main window (or the floating sidebar, which acts for it) or a Session tab may open a menu;
+  // a Session page's view coordinates move to window coordinates.
+  assert.match(main, /const isShell = \(contents: Electron\.WebContents\): boolean => contents === mainWindow\?\.webContents \|\| !!sidebarFloat\?\.owns\(contents\);/);
+  assert.match(main, /handle\('desktop:context-menu', \(event, items: unknown, x: unknown, y: unknown\) => \{\s*trustedSender\(event\); const page = tabs\?\.sender\(event\.sender\);\s*if \(!isShell\(event\.sender\) && page\?\.kind !== 'session'\) throw new Error\('Shell action required'\);\s*const entries = contextMenuItems\(items\)/);
   assert.match(main, /tabs!\.contentOrigin\(\); x = \(x as number\) \+ origin\.x; y = \(y as number\) \+ origin\.y;/);
   assert.match(main, /shellSender\(event\); clipboard\.writeText\(service\.sessionLink\(text\(id, 200\)\)\)/);
   assert.doesNotMatch(panel, /role="menu"|session-context-menu/);

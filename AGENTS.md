@@ -123,6 +123,7 @@
 - [docs/desktop-mcp-host.md](docs/desktop-mcp-host.md)（桌面版转发本机 MCP server：`desktop_mcp`）
 - [docs/remote-screen.md](docs/remote-screen.md)（Remote browser 标签页：noVNC 查看和操作服务器上 AdsPower 的 Xvnc 屏幕；插件 `/v1/remote-screen`）
 - [docs/desktop-sidebar-release-0.1.37.md](docs/desktop-sidebar-release-0.1.37.md)
+- [docs/desktop-sidebar-float.md](docs/desktop-sidebar-float.md)（sidebar 收起后鼠标靠左边缘以浮层展开、离开收回：独立 `WebContentsView` 盖在 Session 页面上；断网时输入框仍可输入：发送先存本机发件箱，网络发送在后台）
 - [docs/desktop-tab-composer-release-0.1.38.md](docs/desktop-tab-composer-release-0.1.38.md)
 - [docs/desktop-release-retention.md](docs/desktop-release-retention.md)
 - [docs/desktop-signing.md](docs/desktop-signing.md)（macOS 发布必须 Developer ID 签名并公证：签名材料位置、workflow 检查、证书到期续签）

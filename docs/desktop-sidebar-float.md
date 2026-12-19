@@ -1,0 +1,51 @@
+# 桌面侧边栏浮层与断网时输入
+
+Jamie 的要求（2026-12-18）：
+
+1. 左侧 sidebar 收起后改为浮层形式。鼠标移到窗口左边缘时，sidebar 以浮层展开；鼠标离开后收回。
+2. 输入框输入内容不能依赖网络。断网时也要能输入。
+
+## 侧边栏浮层
+
+### 用户看到的行为
+
+- 前提：sidebar 已收起（点收起按钮或 ⌘B；窗口窄且右侧预览打开时也会自动收起）。
+- 鼠标移到窗口左边缘（6px 以内）并停留约 100 ms，sidebar 以浮层显示在 Session 页面上面。Session 页面不移动、不改变宽度。
+- 浮层与固定的 sidebar 内容相同：New chat、搜索、Automations、Todo、Recents、Projects、分组切换和 Settings。点击 Session 行打开该 Session，浮层保持显示。
+- 鼠标离开浮层约 240 ms 后，浮层收回。窗口失去焦点、调整大小、最小化或进入/退出全屏时，浮层也收回。
+- 浮层打开的右键菜单和分组菜单显示期间，浮层不收回。
+- 浮层右上角的按钮（Keep sidebar open，⌘B）把 sidebar 恢复为固定显示。
+- Rename、Labels、Project 选项、New project 和搜索对话框在主窗口打开；打开前浮层收回。
+- 浮层有阴影，与 Session 页面分开。
+- 按住鼠标键拖动（例如选择文字）经过左边缘时，浮层不显示。
+
+### 实现
+
+Session 页面是原生 `WebContentsView`，盖在主窗口 HTML 上面，主窗口 HTML 画的浮层会被它挡住。因此浮层是一个独立的 `WebContentsView`，加在 Session 页面上面。
+
+- `src/main/sidebar-float.ts`：`SidebarFloat` 管理浮层 View。
+  - 主窗口页面通过 `desktop:sidebar-float` 报告 sidebar 是否收起和宽度。收起时预先加载浮层页面（隐藏），第一次显示不需要等待加载。
+  - `desktop:sidebar-edge` 请求显示浮层。只接受主窗口页面，或从窗口左边缘开始的当前 Session 页面（`DesktopTabManager.atLeftEdge`）；右侧 side chat 面板不能请求。
+  - 显示时先发送最新完整快照，再把 View 重新加到最上层并显示。View 宽度为 sidebar 宽度加 16px 透明阴影区。
+  - 显示期间每 80 ms 读取一次鼠标位置（`screen.getCursorScreenPoint`）。鼠标连续 3 次在浮层外（不含阴影区）时收回。只在浮层显示时读取；隐藏时没有定时器，也不接收快照。
+  - 收回时如果浮层有键盘焦点，焦点回到当前 Session 页面。Session 悬停卡片同时关闭。
+- `src/main/tab-manager.ts`：浮层页面按主窗口页面对待（`isShellPage`），使用主窗口快照，可调用主窗口的 IPC（`isShell`）。其他页面不能使用 `desktop:sidebar-command`。
+- `src/renderer/floating-sidebar.tsx`：浮层页面（`viewRole: 'sidebar'`，参数 `--hermes-sidebar-view`），复用 `NavigationPanel` 和 `SidebarFooter`。需要对话框的操作发送 `desktop:sidebar-command`（只含类型和一个 ID，主进程校验），主进程收回浮层后转发给主窗口页面。
+- `src/renderer/sidebar-edge.ts`：左边缘检测。每次到达边缘只请求一次；鼠标向右移动 40px 以上或离开页面后重新计数。Session 页面始终监听；主窗口页面只在 sidebar 收起时监听。
+- 浮层页面与其他页面使用相同的安全设置：sandbox、contextIsolation、无 Node，导航和权限限制相同。
+
+## 断网时输入
+
+原因：Session 输入框在发送或上传期间禁用。发送要等服务器回执；网络刚断而连接状态仍为在线时，最长等待 15 秒，期间不能输入。New chat 页面在一次失败的尝试之后锁定文字。
+
+修改：
+
+- 主进程 `sendMessage` 在消息写入本机发件箱后立即返回，网络发送在后台进行（与 `startThread` 相同）。发送失败由发件箱重试和已有错误提示处理。
+- Session 输入框只在没有 Session 时禁用。点发送后输入框立即清空，可以继续输入。消息未能保存到本机时，原文回到输入框，放在之后新输入的文字前面，并显示已有的错误提示。上传附件期间也可以输入；发送键和附件按钮在上传期间仍禁用。
+- New chat 页面：创建 Session 期间可以继续输入，保存时使用当时的文字。只在开始保存这条消息（固定消息 ID）之后才锁定文字，确保重试发送相同的原文。创建 Session 失败（例如断网）后文字仍可编辑。
+
+## 验证
+
+- 单元测试：`tests/sidebar-float.test.mjs`（位置计算、请求校验、显示/收回、菜单保持、焦点归还、边缘检测、tab manager 接线），`tests/sender-label.test.mjs`（`sendMessage` 在网络发送未完成时返回；发送期间输入框可编辑；未保存的消息回到输入框）。
+- 真实 Electron（Linux/Xvfb，`HERMES_TEST_ELECTRON=1`）：`tests/sidebar-float-native.test.mjs` 用 xdotool 移动真实鼠标。检查：sidebar 固定时边缘不触发；收起后边缘触发浮层；浮层是最上层 View；屏幕像素显示浮层颜色而不是 Session 页面颜色；点击浮层中的 Session B 打开它；鼠标离开后收回；Keep sidebar open 恢复固定；Rename 对话框在主窗口打开；Session 页面不能发送浮层命令；服务器不回应时输入框仍可输入。
+- 未验证：macOS 真机上的视觉、触控板和多显示器行为。Xvfb 没有窗口管理器，窗口焦点事件与 macOS 不同。
