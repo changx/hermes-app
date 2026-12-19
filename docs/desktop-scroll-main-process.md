@@ -78,3 +78,11 @@
 回归测试：`apps/desktop/tests/main-publish-cost.test.mjs`（目录行身份、一次 publish 只投影一次目录）。
 
 待验收：Jamie 的 Mac 真机在断线和恢复时打字。
+
+### 发布（2026-12-18，Jamie 授权：「合并发布」）
+
+- `main` 快进到 `20905fd`，版本提交 `658ad14`，标签 `v0.1.167`。Mac mini 构建：Developer ID 签名、公证、staple，`spctl` 为 `source=Notarized Developer ID`。
+- `v0.1.166` 标签已推送但未发布：Mac mini 上 `npm audit` 报告构建依赖 `semver` 7.8.5（GHSA-rfgr-cjwv-66j6）。锁文件升级到 `semver` 7.8.6 后以 `v0.1.167` 发布。
+- 自动更新 feed 返回 0.1.167（zip SHA-256 `0d3f43d9…6ede`）。只改桌面应用：不重启 Expo、不安装插件、不重启 Gateway。
+- 回滚：发布更高版本（客户端不降级）。
+- 待验收：Jamie 的 Mac 真机。

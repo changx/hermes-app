@@ -49,3 +49,11 @@ Session 页面是原生 `WebContentsView`，盖在主窗口 HTML 上面，主窗
 - 单元测试：`tests/sidebar-float.test.mjs`（位置计算、请求校验、显示/收回、菜单保持、焦点归还、边缘检测、tab manager 接线），`tests/sender-label.test.mjs`（`sendMessage` 在网络发送未完成时返回；发送期间输入框可编辑；未保存的消息回到输入框）。
 - 真实 Electron（Linux/Xvfb，`HERMES_TEST_ELECTRON=1`）：`tests/sidebar-float-native.test.mjs` 用 xdotool 移动真实鼠标。检查：sidebar 固定时边缘不触发；收起后边缘触发浮层；浮层是最上层 View；屏幕像素显示浮层颜色而不是 Session 页面颜色；点击浮层中的 Session B 打开它；鼠标离开后收回；Keep sidebar open 恢复固定；Rename 对话框在主窗口打开；Session 页面不能发送浮层命令；服务器不回应时输入框仍可输入。
 - 未验证：macOS 真机上的视觉、触控板和多显示器行为。Xvfb 没有窗口管理器，窗口焦点事件与 macOS 不同。
+
+### 发布（2026-12-18，Jamie 授权：「合并发布」）
+
+- `main` 快进到 `20905fd`，版本提交 `658ad14`，标签 `v0.1.167`。Mac mini 构建：Developer ID 签名、公证、staple，`spctl` 为 `source=Notarized Developer ID`。
+- `v0.1.166` 标签已推送但未发布：Mac mini 上 `npm audit` 报告构建依赖 `semver` 7.8.5（GHSA-rfgr-cjwv-66j6）。锁文件升级到 `semver` 7.8.6 后以 `v0.1.167` 发布。
+- 自动更新 feed 返回 0.1.167（zip SHA-256 `0d3f43d9…6ede`）。只改桌面应用：不重启 Expo、不安装插件、不重启 Gateway。
+- 回滚：发布更高版本（客户端不降级）。
+- 待验收：Jamie 的 Mac 真机。
