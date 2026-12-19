@@ -4,6 +4,7 @@ import { externalActionFailure, externalFileFailure } from '@hermes-app/client';
 import { randomBytes, randomUUID } from "node:crypto";
 import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput } from '../shared/attachment-input';
 import { MediaFile, mediaCacheFolder, previewableSize } from './media-file';
+import { RowCache } from './row-cache';
 import { open, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { app, dialog, shell } from "electron";
@@ -105,6 +106,9 @@ export class DesktopConnectionService {
   private connectionState: ConnectionState = "suspended";
   /** Desktop rows by client row object; valid while the row's receipt object is also unchanged. */
   private readonly projectedMessages = new WeakMap<object, { receipt: unknown; message: DesktopSnapshot["messages"][number] }>();
+  /** Directory rows keep their identity while unchanged, like messages above (src/main/row-cache.ts). */
+  private readonly projectedChannels = new RowCache<DesktopSnapshot["channels"][number]>();
+  private readonly projectedThreads = new RowCache<DesktopSnapshot["threads"][number]>();
   private statusMessage: string | undefined;
   private errorMessage: string | undefined;
   private selectedChannelId: string | undefined;
@@ -308,9 +312,11 @@ export class DesktopConnectionService {
   /** `pageId: null` projects the catalogue and connection state without any Session page. */
   snapshot(pageId: string | null | undefined = this.selectedThreadId, includePages = true): DesktopSnapshot {
     const pageState = pageId ? this.pageStates.get(pageId) : undefined;
+    this.projectedChannels.begin();
     const channels = [...(this.client?.channels.values() ?? [])]
-      .map(({ id, name, description }) => ({ id, name, ...(description ? { description } : {}) }))
+      .map(channel => this.projectedChannels.row(channel.id, [channel], () => { const { id, name, description } = channel; return { id, name, ...(description ? { description } : {}) }; }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    this.projectedChannels.end();
     const projected = this.client?.threads ?? new Map();
     const combined = new Map<string, Thread | (typeof projected extends Map<string, infer V> ? V : never)>();
     // Sessions started here and not yet confirmed: shown until the server row arrives.
@@ -319,16 +325,17 @@ export class DesktopConnectionService {
     for (const [id, thread] of projected) combined.set(id, thread);
     const receipts = [...(this.client?.receipts.values() ?? [])];
     const runningThreads = new Set(receipts.filter(receipt => receipt.processing != null ? receipt.processing === "running" : receipt.state === "queued" || receipt.state === "running").map(receipt => receipt.thread_id));
+    this.projectedThreads.begin();
     const threads = [...combined.values()]
       .filter((thread) => !thread.archived)
-      .map((thread) => ({
+      .map((thread) => { const running = "running" in thread ? Boolean(thread.running) : runningThreads.has(thread.id); return this.projectedThreads.row(thread.id, [thread, running], () => ({
         id: thread.id,
         channelId: thread.project_id,
         title: thread.title,
         title_alphabet: thread.title_alphabet,
         markers: thread.markers ?? [],
         markersUpdatedAt: thread.markers_updated_at ?? 0,
-        running: "running" in thread ? Boolean(thread.running) : runningThreads.has(thread.id),
+        running,
         completedUnread: thread.completed_unread,
         resultVersion: thread.result_version,
         resultRef: thread.result_ref,
@@ -337,8 +344,9 @@ export class DesktopConnectionService {
         ...(thread.side_of ? { sideOf: { threadId: thread.side_of.thread_id, anchorRefSeq: thread.side_of.anchor_ref_seq } } : {}),
         ...(thread.external ? { external: thread.external } : {}),
         ...("last_message_at" in thread && typeof thread.last_message_at === "number" ? { lastMessageAt: thread.last_message_at } : {}),
-      }))
+      })); })
       .sort((a, b) => Number(b.running === true) - Number(a.running === true) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    this.projectedThreads.end();
     const selected = pageId ? combined.get(pageId) : undefined;
     const receiptByClient = new Map(receipts.map((receipt) => [receipt.client_message_id, receipt]));
     const durable = pageId
@@ -561,7 +569,8 @@ export class DesktopConnectionService {
         if (state === "online") { this.connectionIssue = undefined; this.checkedReceipts.clear(); void this.flushOutbox(); }
         this.changed();
       },
-      onError: (error) => { if (this.closed || this.client !== client) return; this.connectionIssue = this.connectionError(error); this.changed(); },
+      // A retryable error leaves the shown issue empty: no publish (it came on every retry attempt and changed nothing).
+      onError: (error) => { if (this.closed || this.client !== client) return; const issue = this.connectionError(error); if (issue === this.connectionIssue) return; this.connectionIssue = issue; this.changed(); },
     });
     this.client = client;
 

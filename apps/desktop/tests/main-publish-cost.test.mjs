@@ -61,3 +61,36 @@ test('connection status checks and catalogue projection skip Session messages', 
   const status=a.service.status(), full=original(undefined,false);
   for (const field of ['phase','connectionKey','connectionState','connectionName']) assert.equal(status[field],full[field]);
 });
+
+// Reconnecting publishes several times in a burst. The directory (Projects, Sessions) must not be rebuilt and
+// serialized for every page each time, or typing stalls while the status bar shows Reconnecting.
+test('unchanged directory rows keep their identity across snapshots and connection state changes', () => {
+  const {workspace,a,key}=fixture();
+  const first=workspace.snapshot('th_long',false,key);
+  a.service.connectionState='retrying';
+  const second=workspace.snapshot('th_long',false,key);
+  assert.equal(second.connectionState,'retrying');
+  assert.ok(first.threads.length>0&&first.threads.every((row,i)=>row===second.threads[i]));
+  assert.ok(first.channels.every((row,i)=>row===second.channels[i]));
+  assert.equal(snapshotDelta(first,second).threads,undefined);
+  // A directory refresh returns new objects with the same content: the old rows stay.
+  a.service.client.threads.set('th_long',{...a.service.client.threads.get('th_long')});
+  const third=workspace.snapshot('th_long',false,key);
+  assert.equal(third.threads.find(t=>t.title==='Long'),second.threads.find(t=>t.title==='Long'));
+  // A changed Session is projected again.
+  a.service.client.threads.set('th_long',{...a.service.client.threads.get('th_long'),title:'Renamed'});
+  const fourth=workspace.snapshot('th_long',false,key);
+  assert.ok(fourth.threads.some(t=>t.title==='Renamed'));
+  assert.ok(snapshotDelta(third,fourth).threads);
+});
+
+test('one publish projects each connection directory once for all pages', () => {
+  const {workspace,a,key}=fixture();
+  let calls=0;const original=a.service.snapshot.bind(a.service);
+  a.service.snapshot=(...args)=>{calls++;return original(...args);};
+  workspace.batched(()=>{for(let i=0;i<8;i++)workspace.snapshot('th_long',false,key);});
+  // The selected Session once and the directory once, not once per page.
+  assert.equal(calls,2);
+  calls=0;for(let i=0;i<2;i++)workspace.snapshot('th_long',false,key);
+  assert.equal(calls,4);
+});

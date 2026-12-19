@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { RowCache } from './row-cache';
 import type { ChannelInput, DesktopAutomation, DesktopAutomationList, DesktopAutomationPage, DesktopConnection, DesktopFileHit, DesktopFileSearch, DesktopMessageHit, DesktopMessageSearch, DesktopSessionFile, DesktopSessionFilePage, DesktopLocalDraft, DesktopSnapshot, PairingRequest, SendMessageInput, StartThreadInput, ThreadCreation, ThreadInput } from '../shared/desktop-api';
 import type { Automation } from '../../../../packages/client/src/automations';
 import type { SessionFile } from '../../../../packages/client/src/sessionFiles';
@@ -14,7 +15,9 @@ import { normalizeBaseUrl } from './transport';
 import type { DesktopVaultAnswer, DesktopVaultAnswerResult } from "../shared/desktop-api";
 import type { NewVaultItem, ProfileFileKind, VaultItemChange } from "@hermes-app/client";
 
-type Account = { id: string; server?: string; service: DesktopConnectionService };
+type Account = { id: string; server?: string; service: DesktopConnectionService;
+  /** Qualified directory rows keep their identity while unchanged (src/main/row-cache.ts). */
+  rows?: { channels: RowCache<DesktopSnapshot['channels'][number]>; threads: RowCache<DesktopSnapshot['threads'][number]> } };
 /** Each account owns a live SDK client. UI IDs are qualified, wire IDs remain unchanged. */
 export class DesktopConnections {
   readonly primary: DesktopConnectionService;
@@ -103,17 +106,40 @@ export class DesktopConnections {
     return snap.connectionName ?? (account.server ? new URL(account.server).hostname : undefined);
   }
   private nameOf(account: Account, snap?: { connectionName?: string }): string | undefined { return this.names[account.id] ?? this.hostName(account, snap); }
+  /** Projections reused inside one `batched` call (one publish to every page); undefined outside it. */
+  private batch?: Map<string, DesktopSnapshot>;
+  /**
+   * Runs `read` with one projection per account, Session and page option. A publish builds a snapshot for the main
+   * window and for each tab, and each one projects every connection's directory; inside `read` they share the result.
+   * `read` must only read: a state change inside it would not show in the shared projections.
+   */
+  batched<T>(read: () => T): T {
+    if (this.batch) return read();
+    this.batch = new Map();
+    try { return read(); } finally { this.batch = undefined; }
+  }
   private projected(account: Account, thread?: string | null, pages = true): DesktopSnapshot {
+    const key = `${account.id}\u0000${thread ?? ''}\u0000${pages}`, shared = this.batch?.get(key);
+    if (shared) return shared;
+    const result = this.project(account, thread, pages);
+    this.batch?.set(key, result);
+    return result;
+  }
+  private project(account: Account, thread?: string | null, pages = true): DesktopSnapshot {
     const snap = account.service.snapshot(thread, pages), name = this.nameOf(account, snap);
-    return { ...snap, connectionName: name,
-      selectedChannelId: this.encode(account, snap.selectedChannelId), selectedThreadId: this.encode(account, snap.selectedThreadId),
-      channels: snap.channels.map(c => ({ ...c, id: this.encode(account, c.id)!, connectionName: name, connectionKey: snap.connectionKey, supportsThreadModel: snap.supportsThreadModel,
-        supportsAutomationEditors: snap.supportsAutomationEditors })),
-      threads: snap.threads.map(t => ({ ...t, id: this.encode(account, t.id)!, channelId: this.encode(account, t.channelId)!, supportsSessionLabels: snap.supportsSessionLabels,
+    const rows = account.rows ??= { channels: new RowCache(), threads: new RowCache() };
+    rows.channels.begin(); rows.threads.begin();
+    const channels = snap.channels.map(c => rows.channels.row(c.id, [c, name, snap.connectionKey, snap.supportsThreadModel, snap.supportsAutomationEditors], () => ({ ...c, id: this.encode(account, c.id)!, connectionName: name, connectionKey: snap.connectionKey, supportsThreadModel: snap.supportsThreadModel,
+        supportsAutomationEditors: snap.supportsAutomationEditors })));
+    const threads = snap.threads.map(t => rows.threads.row(t.id, [t, snap.supportsSessionLabels], () => ({ ...t, id: this.encode(account, t.id)!, channelId: this.encode(account, t.channelId)!, supportsSessionLabels: snap.supportsSessionLabels,
         ...(t.sideOf ? { sideOf: { threadId: this.encode(account, t.sideOf.threadId)!, anchorRefSeq: t.sideOf.anchorRefSeq } } : {}),
         // The suggested-reply entry opens this side chat by its UI ID.
         ...(t.external?.auto_reply?.suggestion ? { external: { ...t.external, auto_reply: { ...t.external.auto_reply,
-          suggestion: { ...t.external.auto_reply.suggestion, thread_id: this.encode(account, t.external.auto_reply.suggestion.thread_id)! } } } } : {}) })),
+          suggestion: { ...t.external.auto_reply.suggestion, thread_id: this.encode(account, t.external.auto_reply.suggestion.thread_id)! } } } } : {}) })));
+    rows.channels.end(); rows.threads.end();
+    return { ...snap, connectionName: name,
+      selectedChannelId: this.encode(account, snap.selectedChannelId), selectedThreadId: this.encode(account, snap.selectedThreadId),
+      channels, threads,
       ...(snap.sessionPages ? { sessionPages: snap.sessionPages.map(p => ({ ...p, id: this.encode(account, p.id)! })) } : {}),
     };
   }

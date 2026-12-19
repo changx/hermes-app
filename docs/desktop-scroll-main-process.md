@@ -46,3 +46,35 @@
 - 证据：`~/.hermes/profiles/jamie/workspace/hermes-app/2026-10-15-desktop-scroll-main-process/`。
 - 回滚：桌面 `v0.1.91`（`aae8d82`）。
 - 待验收：Jamie 的 Mac 真机滚动。
+
+## 断线重连时输入卡顿（同一类问题）
+
+现象：在 Session 底部输入框打字时，如果连接断开、状态栏显示 Reconnecting，输入会停顿一下；连接恢复时也会停顿。
+
+原因：
+
+- 连接状态变化（`online` → `retrying` → `online`）和恢复后的重新同步会连续触发多次 publish。
+- 每次 publish 为主窗口和每个标签页各生成一个快照。每个快照都重新投影所有连接的目录（Projects、Sessions），生成新的行对象。
+- 新对象使 `snapshotDelta` 的身份比较失效，于是每个页面都对整个目录逐行 `JSON.stringify`。
+- 这些工作在 Electron 主进程中运行。macOS 的键盘输入也先经过主进程，所以按键被推迟。
+- 重试期间每次重试失败都触发 `onError` 和一次 publish，即使显示的内容没有变化。
+
+修改：
+
+- `src/main/row-cache.ts`（`RowCache`）：目录行按来源对象缓存。来源未变时复用同一个行对象；来源对象是新的但内容相同时，也保留旧行对象。`DesktopConnectionService.snapshot()` 和 `DesktopConnections` 的 ID 限定投影都使用它。
+- `DesktopConnections.batched()`：一次 publish 内，每个连接的目录只投影一次，所有页面共用结果。`TabManager.publish()` 在其中运行。
+- `onError` 只在显示的连接问题变化时 publish。
+
+测量（真实客户端连接 `agent.tuly.space`，8 个标签页，416 个 Session，本地中继切断网络，Xvfb 中 xdotool 连续输入）：
+
+| 阶段 | 修改前：最大按键延迟 / 主进程阻塞 | 修改后 |
+| --- | --- | --- |
+| 在线 | 20 ms / 无 | 19–20 ms / 无 |
+| 断开 → Reconnecting | 56–82 ms / 43–67 ms | 21–23 ms / 无 |
+| 恢复 → 在线 | 76–144 ms / 53–130 ms | 33–59 ms / 无 |
+
+渲染进程在各阶段都没有长任务。
+
+回归测试：`apps/desktop/tests/main-publish-cost.test.mjs`（目录行身份、一次 publish 只投影一次目录）。
+
+待验收：Jamie 的 Mac 真机在断线和恢复时打字。

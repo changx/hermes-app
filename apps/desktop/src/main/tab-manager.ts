@@ -525,6 +525,11 @@ export class DesktopTabManager {
   }
   publish(): void {
     if (this.closed || this.window.isDestroyed()) return;
+    // One directory projection for all pages of this publish (DesktopConnections.batched); the pass only reads.
+    if (this.service.batched) { this.service.batched(() => this.publishPages()); return; }
+    this.publishPages();
+  }
+  private publishPages(): void {
     // The browser opened: it comes to the front of its tab's right column. It closed: a side chat does.
     for (const tab of this.tabs.values()) {
       const browser = this.browserInColumn(tab);
