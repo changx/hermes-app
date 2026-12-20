@@ -40,6 +40,7 @@ import { profileFileContent, profileFileKind, profileFileVersion } from "./profi
 import { relayRemoteScreen } from "./remote-screen";
 import { RemoteScreenWindows } from "./remote-screen-window";
 import { DesktopUpdater, UPDATE_FEED_BASE } from "./updater";
+import { SessionNotices, showsNotice } from "./session-notifications";
 import { downloadPercent, updateCheckDialog, updateMenuItem, updateNotice, updateReadyVersion } from "./app-menu";
 import { downloadUpdate, fetchFeed, stageWithSquirrel, type FetchLike } from "./update-io";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
@@ -50,6 +51,11 @@ const SNAPSHOT_EVENT = "desktop:snapshot";
 let mainWindow: BrowserWindow | null = null;
 let publishedSnapshot: DesktopSnapshot | undefined;
 let tabs: DesktopTabManager | undefined;
+// Session notification state (docs/desktop-notifications.md); declared before the first publish can schedule a read.
+const sessionNotices = new SessionNotices(Date.now() / 1000);
+/** Shown notifications by key: an unreferenced notification can be collected and lose its click handler. */
+const shownSessionNotices = new Map<string, Notification>();
+let sessionNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 /** Floating sidebar over the Session pages while the main window's sidebar is collapsed (docs/desktop-sidebar-float.md). */
 let sidebarFloat: SidebarFloat | undefined;
 let browser: DesktopBrowserSidebar | undefined;
@@ -113,6 +119,7 @@ const sessionCard = new SessionCardWindow(() => mainWindow, __dirname, secureSet
 const remoteScreens = new RemoteScreenWindows(__dirname, { snapshot: (...args) => service.snapshot(...args), hasConnection: key => service.hasConnection(key), remoteScreenName: key => service.remoteScreenName(key) }, secureSettings);
 
 const service = new DesktopConnections((snapshot) => {
+  scheduleSessionNotices();
   settingsWindow.publish();
   remoteScreens.publish();
   browserControl?.sync();
@@ -852,6 +859,30 @@ const focusSessionLink = (url: string): void => {
   if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
   else if (app.isReady()) createMainWindow();
 };
+
+// System notifications for Session events while the app runs (docs/desktop-notifications.md).
+/** Reads the full projection (with open pages) at most every 250 ms, outside the publish path. */
+function scheduleSessionNotices(): void {
+  if (sessionNoticeTimer) return;
+  sessionNoticeTimer = setTimeout(() => {
+    sessionNoticeTimer = undefined;
+    if (shutdownPhase !== "running" || !app.isReady()) return;
+    const snapshot = service.snapshot(), notices = sessionNotices.observe(snapshot, Date.now() / 1000);
+    if (!notices.length || !Notification.isSupported()) return;
+    const focused = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() && !mainWindow.isMinimized();
+    const shown = tabs?.shownThreadIds() ?? [], several = (snapshot.connections?.length ?? 0) > 1;
+    for (const notice of notices) {
+      if (!showsNotice(notice, focused, shown)) continue;
+      const channel = snapshot.channels.find(c => c.id === snapshot.threads.find(t => t.id === notice.threadId)?.channelId);
+      const item = new Notification({ title: notice.title, body: notice.body, ...(several && channel?.connectionName ? { subtitle: channel.connectionName } : {}) });
+      item.on("click", () => { try { focusSessionLink(service.sessionLink(notice.threadId)); } catch { /* The Session is gone. */ } });
+      item.on("close", () => shownSessionNotices.delete(notice.key));
+      shownSessionNotices.set(notice.key, item);
+      if (shownSessionNotices.size > 50) shownSessionNotices.delete(shownSessionNotices.keys().next().value!);
+      item.show();
+    }
+  }, 250);
+}
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 app.on("open-url", (event, url) => { event.preventDefault(); if (ownsInstance) focusSessionLink(url); });

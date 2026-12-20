@@ -1,7 +1,7 @@
 # Push notifications (iOS, direct APNs)
 
-Status: candidate on branch `feat/apns-push` (App) and `feat/apns-push` (plugin). Not released.
-Rules: [push design](push-notification-design.md). Server details: plugin repository `docs/push.md`.
+Status: released 2026-12-19 (plugin v0.2.79, App `17627c2`, TestFlight build 4); APNs keys set for `jamie` and `hermes-app-dev`. Active after the Gateway restart. Device acceptance pending.
+Rules: [push design](push-notification-design.md). Mac app: [desktop notifications](desktop-notifications.md). Server details: plugin repository `docs/push.md`.
 
 ## What the user gets
 

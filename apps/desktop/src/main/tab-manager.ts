@@ -338,6 +338,13 @@ export class DesktopTabManager {
     const tab = this.activeTabId ? this.tabs.get(this.activeTabId) : undefined, front = tab && this.frontOf(tab);
     return front && front !== 'browser' ? this.panels.get(front) : undefined;
   }
+  /** Sessions on screen in the main window: the active tab's Session and the side chat in front of its right column. */
+  shownThreadIds(): string[] {
+    const tab = this.activeTabId ? this.tabs.get(this.activeTabId) : undefined, ids = tab?.threadId ? [tab.threadId] : [];
+    const panel = this.sideBounds.visible ? this.frontPanel() : undefined;
+    if (panel) ids.push(panel.threadId);
+    return ids;
+  }
   /** Opens (or brings to the front) side chat `threadId` in the right column of Session tab `parent`. */
   openSide(parent: Tab, threadId: string, publish = true): void {
     if (this.closed || parent.kind !== 'session' || parent.parentId) throw new Error('Side chat unavailable');

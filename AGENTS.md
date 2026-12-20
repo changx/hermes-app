@@ -10,7 +10,8 @@
 - [docs/requirements.md](docs/requirements.md)
 - [docs/architecture.md](docs/architecture.md)
 - [docs/push-notification-design.md](docs/push-notification-design.md)（设计）
-- [docs/push-notifications.md](docs/push-notifications.md)（直连 APNs 实现，候选）
+- [docs/push-notifications.md](docs/push-notifications.md)（直连 APNs 实现）
+- [docs/desktop-notifications.md](docs/desktop-notifications.md)（Mac app 本地系统通知，候选）
 - [docs/core-dataflow.md](docs/core-dataflow.md)
 - [docs/development-plan.md](docs/development-plan.md)
 - [docs/dev-environment.md](docs/dev-environment.md)
