@@ -161,7 +161,7 @@ Jamie 的决定：「确实自动回复很不靠谱。取消自动回复能力�
 
 **没有的部分**
 
-- 系统推送：App 还没有推送（`docs/push-notification-design.md` 只是设计）。新建议让 side chat 有未读标记，主 Session 显示入口，没有系统通知。
+- 系统推送：外部聊天消息（`ext:` 回合）不发系统通知（[推送实现](push-notifications.md)）。新建议让 side chat 有未读标记，主 Session 显示入口，没有系统通知。
 - Jamie 在主 Session 或手机 Telegram 上自己回复后，桥接把未处理的建议标为过时（按钮变成 `已过时：…`）。客户端不需要做什么。
 
 ### 10. @ 成员菜单（候选，未发布）

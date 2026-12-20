@@ -155,6 +155,7 @@ async function harness({ multiple = false, list = false, strict = false, product
     '../../../packages/client/src/todo': todo, '../../../packages/client/src/sideChats': sideChats, '../../../packages/client/src/externalChat': externalChat, './composerFill': composerFill, './TodoFlag': { TodoFlag: 'TodoFlag', TODO_COLOR: '#d9480f' }, './todoToggle': { setThreadTodo: async () => '' }, './sessionHeaderItems': sessionHeaderItems,
     '../../../packages/client/src/projectDirectory': {},
     '../../../packages/client/src/connectionGroups': connectionGroups,
+    './pushRegistry': { pushInstallId: async () => 'ios_test', forgetPushSlot: async () => {} },
     './connectionGroupStore': { loadGroups: async () => connectionGroups.NO_GROUPS, saveGroups: async () => {} },
     '../../../packages/client/src/index': { HermesClient: SDK, connectionFailure: String, isRetryableError: () => true },
     './NetworkStatusToast': { NetworkStatusToast: 'NetworkStatusToast' },

@@ -10,6 +10,7 @@ import { NetworkStatusToast } from '../NetworkStatusToast';
 import { CopyToast } from '../CopyToast';
 import { removedConnectionRoutes } from '../routeOwnership';
 import { installClientLogs, setClientLogRoute, setClientLogSinks } from '../clientLogs';
+import { PushNotifications } from '../pushNotifications';
 
 installClientLogs();
 
@@ -102,7 +103,7 @@ function ActivityCapture({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
-  return <SafeAreaProvider><FontSizeProvider><KeyboardProvider><AppProvider><ActivityCapture><NativeRoutes /><ClientLogSinks /><ConnectionToast /><CopyToast /></ActivityCapture></AppProvider></KeyboardProvider></FontSizeProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><FontSizeProvider><KeyboardProvider><AppProvider><ActivityCapture><NativeRoutes /><ClientLogSinks /><PushNotifications /><ConnectionToast /><CopyToast /></ActivityCapture></AppProvider></KeyboardProvider></FontSizeProvider></SafeAreaProvider>;
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });

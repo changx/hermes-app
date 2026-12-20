@@ -20,6 +20,7 @@ import { ConnectionListError, MAX_CONNECTIONS, loadSlots, removeSlot, reserveSlo
 import { ConnectionScope as NavigationScope, SessionNavigationProvider } from './sessionNavigation';
 import { loadGroups, saveGroups } from './connectionGroupStore';
 import { NO_GROUPS, addGroup as addGroupTo, assignConnection, forgetConnection, pruneMembers, removeGroup as removeGroupFrom, renameGroup as renameGroupIn, setActiveGroup as setActiveGroupIn, showsConnection, type ConnectionGroups } from '../../../packages/client/src/connectionGroups';
+import { forgetPushSlot, pushInstallId } from './pushRegistry';
 import { ActivityWindow, IDLE_LIVENESS_MS, LIVENESS_MS, LIVE_BACKOFF_JITTER, LIVE_BACKOFF_MS, needsFastLiveness } from './liveness';
 
 /**
@@ -296,6 +297,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const identity = runtime.config?.id ?? runtime.pairing?.config.id;
     if (identity) forgottenConnections.current.add(identity);
     const box = runtime.outbox;
+    // Notifications for this connection stop with it (docs/push-notifications.md); offline removal still proceeds.
+    if (runtime.client?.pushTarget) await pushInstallId().then(id => runtime.client!.unregisterPush(id)).catch(() => {});
+    await forgetPushSlot(slot);
     stops.current.get(slot)?.();
     try {
       if (box) { await box.stop(); await box.storage.clear(); }

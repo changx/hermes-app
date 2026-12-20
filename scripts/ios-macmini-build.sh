@@ -90,6 +90,12 @@ codesign -dvv "$APP" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier"
 /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
 /usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$APP/Expo.plist" 2>/dev/null || find "$APP" -name Expo.plist -maxdepth 3
 security cms -D -i "$APP/embedded.mobileprovision" | plutil -extract Name raw - 2>/dev/null
+# The archive is unsigned, so the export must take aps-environment from the project into the signature.
+ENTITLEMENTS=$(codesign -d --entitlements :- "$APP" 2>/dev/null)
+APS=$(printf '%s' "$ENTITLEMENTS" | plutil -extract aps-environment raw - 2>/dev/null)
+echo "aps-environment=$APS"
+WANT_APS=$(/usr/libexec/PlistBuddy -c "Print :aps-environment" "ios/$SCHEME/$SCHEME.entitlements" 2>/dev/null)
 rm -rf "$TMPV"
+[ -z "$WANT_APS" ] || [ "$APS" = "$WANT_APS" ] || fail "aps-environment '$APS' != '$WANT_APS'"
 echo "ipa=$IPA"
 echo "exit=0"
