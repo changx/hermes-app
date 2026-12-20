@@ -70,3 +70,11 @@ Jamie 反馈：边缘不好定位，鼠标过去后展开不灵敏。v0.1.167 �
 - 自动更新 feed 返回 0.1.167（zip SHA-256 `0d3f43d9…6ede`）。只改桌面应用：不重启 Expo、不安装插件、不重启 Gateway。
 - 回滚：发布更高版本（客户端不降级）。
 - 待验收：Jamie 的 Mac 真机。
+
+### 发布边缘灵敏度修复（2026-12-19，Jamie 授权：「合并发布」）
+
+- 修复提交基于 `origin/main` 的 v0.1.168（另一会话发布的 Session 通知）重新应用，版本提交 `773e5f3`，标签 `v0.1.169`。
+- 发布前：桌面测试 308 项通过，0 项失败；真实 Electron 边缘测试通过（`SIDEBAR_FLOAT_OK`，含快速经过、冲出窗口、左侧远处）。
+- Mac mini 构建：Developer ID 签名、公证、staple，`spctl` 为 `source=Notarized Developer ID`。自动更新 feed 返回 0.1.169（zip SHA-256 `6eb7eacf…4334`）。
+- 只改桌面应用：不重启 Expo、不安装插件、不重启 Gateway。回滚：发布更高版本。
+- 待验收：Jamie 的 Mac 真机（停留时间 60 ms、外侧 48 px 是否合适）。
