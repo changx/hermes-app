@@ -10,7 +10,8 @@ Jamie 的要求（2026-12-18）：
 ### 用户看到的行为
 
 - 前提：sidebar 已收起（点收起按钮或 ⌘B；窗口窄且右侧预览打开时也会自动收起）。
-- 鼠标移到窗口左边缘（6px 以内）并停留约 100 ms，sidebar 以浮层显示在 Session 页面上面。Session 页面不移动、不改变宽度。
+- 鼠标移到窗口左边缘并停留约 60 ms，sidebar 以浮层显示在 Session 页面上面。Session 页面不移动、不改变宽度。边缘区域是窗口内容左侧向内 14 px、向外 48 px：窗口不靠屏幕左边时，鼠标冲出窗口一点也算到达边缘。
+- 鼠标只是快速经过边缘（继续移进窗口），或移到窗口左侧很远处（例如另一个 App），浮层不显示。
 - 浮层与固定的 sidebar 内容相同：New chat、搜索、Automations、Todo、Recents、Projects、分组切换和 Settings。点击 Session 行打开该 Session，浮层保持显示。
 - 鼠标离开浮层约 240 ms 后，浮层收回。窗口失去焦点、调整大小、最小化或进入/退出全屏时，浮层也收回。
 - 浮层打开的右键菜单和分组菜单显示期间，浮层不收回。
@@ -31,8 +32,20 @@ Session 页面是原生 `WebContentsView`，盖在主窗口 HTML 上面，主窗
   - 收回时如果浮层有键盘焦点，焦点回到当前 Session 页面。Session 悬停卡片同时关闭。
 - `src/main/tab-manager.ts`：浮层页面按主窗口页面对待（`isShellPage`），使用主窗口快照，可调用主窗口的 IPC（`isShell`）。其他页面不能使用 `desktop:sidebar-command`。
 - `src/renderer/floating-sidebar.tsx`：浮层页面（`viewRole: 'sidebar'`，参数 `--hermes-sidebar-view`），复用 `NavigationPanel` 和 `SidebarFooter`。需要对话框的操作发送 `desktop:sidebar-command`（只含类型和一个 ID，主进程校验），主进程收回浮层后转发给主窗口页面。
-- `src/renderer/sidebar-edge.ts`：左边缘检测。每次到达边缘只请求一次；鼠标向右移动 40px 以上或离开页面后重新计数。Session 页面始终监听；主窗口页面只在 sidebar 收起时监听。
+- `src/renderer/sidebar-edge.ts`：页面报告鼠标到达左边缘：移进左侧 12 px，或从左侧离开页面（快速移动时可能没有一次 `mousemove` 落在边缘区域内）。按住鼠标键时不报告。每次到达只报告一次；鼠标向右移动 40 px 以上或离开页面后重新计数。Session 页面始终监听；主窗口页面只在 sidebar 收起时监听。
+- `SidebarFloat.edge()`：主进程收到报告后，每 20 ms 读取一次真实鼠标位置（`screen.getCursorScreenPoint`），最多 600 ms。鼠标在边缘区域内连续停留 60 ms 时显示浮层；鼠标移进窗口内部时立即停止。浮层页面仍在加载时等待加载完成。只在报告后运行，平时没有定时器。
+- 浮层显示期间，鼠标在窗口左侧外的边缘区域内也算在浮层上，浮层不收回。
 - 浮层页面与其他页面使用相同的安全设置：sandbox、contextIsolation、无 Node，导航和权限限制相同。
+
+### 边缘灵敏度（2026-12-18，v0.1.167 之后）
+
+Jamie 反馈：边缘不好定位，鼠标过去后展开不灵敏。v0.1.167 的问题：
+
+- 边缘区域只有 6 px。
+- 只用页面内的 `mousemove` 判断。快速移动时，鼠标从边缘外直接跳过区域，没有事件落在区域内。
+- 窗口不靠屏幕左边时，鼠标冲出窗口只产生离开事件，不触发。
+
+真实 Electron 测试（Xvfb，窗口离屏幕左边 300 px）：v0.1.167 在"冲出窗口左侧 25 px 后停住"时 15 秒内不显示浮层；修改后显示。快速经过和移到左侧远处都不显示。
 
 ## 断网时输入
 

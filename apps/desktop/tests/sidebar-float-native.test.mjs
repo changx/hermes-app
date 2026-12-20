@@ -109,7 +109,21 @@ const screenPixel=(x,y)=>execFileSync('import',['-window','root','-crop','1x1+'+
  await until(()=>evaluate(bc,'(()=>{const e=document.querySelector("[aria-label=Message]");return !e.disabled&&e.value==="";})()'),'composer editable and empty while the send waits');
  bc.focus();await evaluate(bc,'document.querySelector("[aria-label=Message]").focus()');bc.insertText('typing goes on');
  await until(()=>evaluate(bc,'document.querySelector("[aria-label=Message]").value==="typing goes on"'),'typing while the send waits');
- console.log('SIDEBAR_FLOAT_OK '+JSON.stringify({edgeFloats:true,topView:true,screenPixel:floatPixel,sessionPixel,before,clickOpensSession:true,leaveHides:true,pin:true,dialogInMainWindow:true,offlineTyping:true}));app.exit(0);
+ // Edge sensitivity with the window away from the screen edge (docs/desktop-sidebar-float.md).
+ window.setBounds({x:300,y:60,width:1100,height:820});await pause(300);
+ await until(()=>manager.atLeftEdge(manager.tabs.get(manager.activeTabId).view.webContents),'moved window, Session page at the left edge');
+ // A quick pass through the edge zone on the way back into the window: no float.
+ pointer(content().x+500,content().y+400);await pause(150);pointer(content().x+2,content().y+400);await pause(20);pointer(content().x+500,content().y+400);
+ await pause(400);assert.equal(float.visible,false,'a quick pass does not float the sidebar');
+ // A fast move that jumps past the window's left side and stops there (an overshoot): the sidebar floats.
+ pointer(content().x+500,content().y+300);await pause(150);pointer(content().x-25,content().y+300);
+ await until(()=>float.visible,'an overshoot past the left side floats the sidebar');
+ await pause(400);assert.equal(float.visible,true,'stays while the pointer rests just outside the window');
+ pointer(content().x+700,content().y+300);await until(()=>!float.visible,'leaving hides it');
+ // A move far left of the window (to another app): no float.
+ pointer(content().x+500,content().y+300);await pause(150);pointer(content().x-250,content().y+300);
+ await pause(800);assert.equal(float.visible,false,'far outside the window: no float');
+ console.log('SIDEBAR_FLOAT_OK '+JSON.stringify({edgeFloats:true,topView:true,screenPixel:floatPixel,sessionPixel,before,clickOpensSession:true,leaveHides:true,pin:true,dialogInMainWindow:true,offlineTyping:true,quickPassIgnored:true,overshootFloats:true,farLeftIgnored:true}));app.exit(0);
 })().catch(error=>{console.error(error.stack);app.exit(1)});
 `;
     await writeFile(join(folder, 'harness.cjs'), harness);

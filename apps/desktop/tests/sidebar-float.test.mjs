@@ -22,13 +22,15 @@ class Contents extends EventEmitter {
 class View { webContents = new Contents(); constructor(options) { this.options = options; } setVisible(v) { this.visible = v; } setBounds(v) { this.bounds = v; } setBackgroundColor(v) { this.background = v; } }
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(name => name === 'electron' ? { WebContentsView: View } : require(name), mod, mod.exports);
-const { SidebarFloat, pointerOverFloat, sidebarFloatState, sidebarCommand, FLOAT_SHADOW, FLOAT_POLL_MS, FLOAT_LEAVE_TICKS, DesktopTabManager, watchSidebarEdge, EDGE_WIDTH } = mod.exports;
+const { SidebarFloat, pointerOverFloat, pointerAtEdge, sidebarFloatState, sidebarCommand, FLOAT_SHADOW, FLOAT_POLL_MS, FLOAT_LEAVE_TICKS, EDGE_INSIDE, EDGE_OUTSIDE, EDGE_DWELL_MS, EDGE_POLL_MS, EDGE_SETTLE_MS, DesktopTabManager, watchSidebarEdge, EDGE_WIDTH } = mod.exports;
 
 function windowFixture() {
   const children = [];
   return { children, webContents: new Contents(), contentView: { addChildView(v) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); children.push(v); }, removeChildView(v) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); } },
     title: 'Hermes', getTitle() { return this.title; }, setTitle(value) { this.title = value; }, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, getContentSize: () => [1200, 800], getContentBounds: () => ({ x: 100, y: 50, width: 1200, height: 800 }) };
 }
+/** Advances mocked time one pointer check at a time (one large tick reports its end time to every callback). */
+function step(ms) { for (let t = 0; t < ms; t += EDGE_POLL_MS) mock.timers.tick(EDGE_POLL_MS); }
 function floatFixture() {
   const window = windowFixture(), events = { focus: 0, hidden: 0 }, pointer = { x: 110, y: 300 };
   const float = new SidebarFloat({ window, directory: '/app/main', secure() {}, shortcuts() {}, snapshot: () => ({ revision: 7, channels: [], threads: [] }),
@@ -39,6 +41,8 @@ function floatFixture() {
 test('the float covers the sidebar width, inside the window content', () => {
   const content = { x: 100, y: 50, width: 1200, height: 800 };
   assert.equal(pointerOverFloat({ x: 100, y: 60 }, content, 280), true);
+  assert.equal(pointerOverFloat({ x: 100 - EDGE_OUTSIDE, y: 60 }, content, 280), true, 'the edge zone past the window side keeps it');
+  assert.equal(pointerOverFloat({ x: 99 - EDGE_OUTSIDE, y: 60 }, content, 280), false);
   assert.equal(pointerOverFloat({ x: 379, y: 60 }, content, 280), true);
   assert.equal(pointerOverFloat({ x: 380, y: 60 }, content, 280), false, 'right of the sidebar (the shadow strip counts as outside)');
   assert.equal(pointerOverFloat({ x: 150, y: 40 }, content, 280), false, 'above the window content');
@@ -68,9 +72,10 @@ test('collapsed: the page loads hidden ahead of time; the edge shows it above th
   assert.equal(view.background, '#00000000'); assert.equal(view.visible, false); assert.match(view.webContents.file, /renderer\/index\.html$/);
   f.window.contentView.addChildView(session);
   f.float.publish({ revision: 1 }); assert.equal(view.webContents.sent.length, 0, 'no snapshots while hidden');
-  mock.timers.enable({ apis: ['setInterval'] });
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
   try {
-    f.float.edge();
+    f.float.edge(); assert.equal(f.float.visible, false, 'not before the pointer stays at the edge');
+    step(EDGE_DWELL_MS);
     assert.equal(f.window.children.at(-1), view, 'above the Session page');
     assert.equal(view.visible, true); assert.deepEqual(view.bounds, { x: 0, y: 0, width: 280 + FLOAT_SHADOW, height: 800 });
     assert.deepEqual(view.webContents.sent[0], ['desktop:snapshot', { revision: 7, channels: [], threads: [] }], 'a full snapshot before it shows');
@@ -87,36 +92,69 @@ test('collapsed: the page loads hidden ahead of time; the edge shows it above th
 
 test('an open menu of the floating sidebar keeps it; a focused float gives the keyboard back when it hides', () => {
   const f = floatFixture(); f.float.configure({ enabled: true, width: 300 });
-  mock.timers.enable({ apis: ['setInterval'] });
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const show = () => { f.pointer.x = 105; f.float.edge(); step(EDGE_DWELL_MS); assert.equal(f.float.visible, true); };
   try {
-    f.float.edge(); const release = f.float.holdForMenu();
+    show(); const release = f.float.holdForMenu();
     f.pointer.x = 900; mock.timers.tick(FLOAT_POLL_MS * 10); f.float.blur();
     assert.equal(f.float.visible, true, 'the menu is outside the sidebar, but it belongs to it');
     release(); release();
     f.window.children[0].webContents.focused = true;
     mock.timers.tick(FLOAT_POLL_MS * FLOAT_LEAVE_TICKS); assert.equal(f.float.visible, false);
     assert.equal(f.events.focus, 1);
-    f.float.edge(); f.float.blur(); assert.equal(f.float.visible, false, 'another app or window took the focus');
-    f.float.edge(); f.float.configure({ enabled: false, width: 300 }); assert.equal(f.float.visible, false, 'the sidebar was pinned');
+    show(); f.float.blur(); assert.equal(f.float.visible, false, 'another app or window took the focus');
+    show(); f.float.configure({ enabled: false, width: 300 }); assert.equal(f.float.visible, false, 'the sidebar was pinned');
   } finally { mock.timers.reset(); }
 });
 
-test('the edge watcher asks once per arrival, only after the pointer rests there with no button pressed', () => {
+test('the edge zone: near the left side of the window content, also past it, over the content height', () => {
+  const content = { x: 100, y: 50, width: 1200, height: 800 };
+  assert.equal(pointerAtEdge({ x: 100, y: 60 }, content), true);
+  assert.equal(pointerAtEdge({ x: 100 + EDGE_INSIDE, y: 60 }, content), true);
+  assert.equal(pointerAtEdge({ x: 101 + EDGE_INSIDE, y: 60 }, content), false);
+  assert.equal(pointerAtEdge({ x: 100 - EDGE_OUTSIDE, y: 849 }, content), true, 'overshoot past a window away from the screen edge');
+  assert.equal(pointerAtEdge({ x: 99 - EDGE_OUTSIDE, y: 60 }, content), false);
+  assert.equal(pointerAtEdge({ x: 100, y: 49 }, content), false, 'above the content (title bar)');
+});
+
+test('an edge report shows the sidebar only when the pointer stays at the edge', () => {
+  const f = floatFixture(); f.float.configure({ enabled: true, width: 280 });
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  try {
+    // A pass on the way into the window: the pointer is already inside.
+    f.pointer.x = 400; f.float.edge(); step(EDGE_SETTLE_MS * 2); assert.equal(f.float.visible, false, 'moved on into the window');
+    // A fast move past the window side: the pointer comes back and stays.
+    f.pointer.x = 20; f.float.edge(); step(EDGE_POLL_MS * 5); assert.equal(f.float.visible, false, 'far past the side');
+    f.pointer.x = 70; step(EDGE_DWELL_MS - EDGE_POLL_MS); assert.equal(f.float.visible, false, 'not yet');
+    step(EDGE_POLL_MS * 2); assert.equal(f.float.visible, true, 'overshoot, then rest near the edge');
+    f.float.hide();
+    // The pointer stays out of the zone (another app left of the window): no float, and the check stops.
+    f.pointer.x = 20; f.float.edge(); step(EDGE_SETTLE_MS); f.pointer.x = 105; step(EDGE_DWELL_MS * 3);
+    assert.equal(f.float.visible, false, 'the check ended');
+    // Reports during a running check do nothing more; the page still loading waits within the settle time.
+    f.window.children[0].webContents.loading = true;
+    f.float.edge(); f.float.edge(); step(EDGE_DWELL_MS * 2); assert.equal(f.float.visible, false, 'page loads');
+    f.window.children[0].webContents.loading = false; step(EDGE_POLL_MS); assert.equal(f.float.visible, true);
+  } finally { mock.timers.reset(); }
+});
+
+test('the edge watcher reports each arrival once: into the zone, or out through the left side, with no button pressed', () => {
   const target = new EventEmitter(); target.addEventListener = (name, listener) => target.on(name, listener); target.removeEventListener = (name, listener) => target.off(name, listener);
   let requests = 0;
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const stop = watchSidebarEdge(target, () => requests++, 100);
-    target.emit('mousemove', { clientX: EDGE_WIDTH, buttons: 1 }); mock.timers.tick(200); assert.equal(requests, 0, 'a text selection drag');
-    target.emit('mousemove', { clientX: 2, buttons: 0 }); mock.timers.tick(50);
-    target.emit('mousemove', { clientX: 30, buttons: 0 }); mock.timers.tick(200); assert.equal(requests, 0, 'passed by the edge');
-    target.emit('mousemove', { clientX: 0, buttons: 0 }); mock.timers.tick(100); assert.equal(requests, 1);
-    target.emit('mousemove', { clientX: 1, buttons: 0 }); mock.timers.tick(200); assert.equal(requests, 1, 'one request per arrival');
-    target.emit('mousemove', { clientX: 300, buttons: 0 }); target.emit('mousemove', { clientX: 0, buttons: 0 }); mock.timers.tick(100); assert.equal(requests, 2);
-    target.emit('mouseleave'); target.emit('mousemove', { clientX: 0, buttons: 0 }); target.emit('mouseleave'); mock.timers.tick(200);
-    assert.equal(requests, 2, 'the pointer left the page before the delay');
-    stop(); target.emit('mousemove', { clientX: 0, buttons: 0 }); mock.timers.tick(200); assert.equal(requests, 2);
-  } finally { mock.timers.reset(); }
+  const stop = watchSidebarEdge(target, () => requests++);
+  target.emit('mousemove', { clientX: EDGE_WIDTH, buttons: 1 }); assert.equal(requests, 0, 'a text selection drag');
+  target.emit('mousemove', { clientX: 30, buttons: 0 }); assert.equal(requests, 0);
+  target.emit('mousemove', { clientX: EDGE_WIDTH, buttons: 0 }); assert.equal(requests, 1, 'at once: the main process decides');
+  target.emit('mousemove', { clientX: 1, buttons: 0 }); assert.equal(requests, 1, 'one report per arrival');
+  target.emit('mousemove', { clientX: 300, buttons: 0 }); target.emit('mousemove', { clientX: 0, buttons: 0 }); assert.equal(requests, 2);
+  // A fast move leaves the page through its left side without a move inside the zone.
+  target.emit('mousemove', { clientX: 300, buttons: 0 }); target.emit('mouseout', { clientX: -4, buttons: 0, relatedTarget: null }); assert.equal(requests, 3);
+  target.emit('mouseout', { clientX: 2, buttons: 0, relatedTarget: {} }); assert.equal(requests, 3, 'moved between elements');
+  target.emit('mouseout', { clientX: 500, buttons: 0, relatedTarget: null }); assert.equal(requests, 3, 'left through another side');
+  target.emit('mouseout', { clientX: -2, buttons: 1, relatedTarget: null }); assert.equal(requests, 3, 'a drag');
+  // Coming back in through the edge is a new arrival.
+  target.emit('mousemove', { clientX: 3, buttons: 0 }); assert.equal(requests, 4);
+  stop(); target.emit('mousemove', { clientX: 300, buttons: 0 }); target.emit('mousemove', { clientX: 0, buttons: 0 }); assert.equal(requests, 4);
 });
 
 test('the tab manager: the float page acts for the main window, gets its snapshot, and only a left-edge Session page asks', async () => {
