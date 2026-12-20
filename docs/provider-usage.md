@@ -32,3 +32,15 @@ Session options page, section `Usage limits` after `Usage`: one read-only row pe
 - Desktop: `tests/session-status-bar.test.mjs` (button position and text at 1100 and 640 px, tooltip, dialog content, Escape, pending second read, nothing without data).
 - Mobile: `tests/session-options.test.mjs` (rows, order, labels, not buttons, hidden section).
 - Pending: real-device acceptance on Mac and iPhone.
+
+## Release record (2026-12-20)
+
+Authorized by Jamie ("合并发布").
+
+- Plugin 0.2.80: repository `main` `b0442a3`. Package `hermes-app-plugin-0.2.80-242f6ec4….tar.gz` (sha256 check passes), extracted to `plugin-releases/hermes-app/releases/0.2.80`; the files equal the source, and the only changes from 0.2.79 are `adapter.py`, `model_settings.py`, `plugin.yaml` and the new `provider_usage.py`. `current` 0.2.79 → 0.2.80 (shared by every profile). Gateway not restarted (PID 1683974, started 2026-12-19 19:28:28 PST); waits for Jamie. Until the restart the running plugin is 0.2.79: the clients do not see `provider_usage` and show nothing new.
+- App: `main` `0c4c03e` (feature) and `8c56ae4` (version), tag `v0.1.170`, pushed atomically. Rollback branch `rollback/provider-usage-before-release` (`0f71ff3`).
+- Expo Go: `apps/mobile` `npm ci` first (the push release `6ad3720` had added `expo-notifications` to the lockfile, but the running `node_modules` did not have it; without it `expo export` failed). Then only `hermes-app-expo.service` restarted (PID 4081036 → 2359412). Public iOS and Android manifests 200, SDK 58.0.0; launchAssets 200 (iOS 13342780 bytes, Android 13266532 bytes); both contain `Usage limits` and `/v1/provider-usage`.
+- TestFlight: iOS update `4182a32c-0ca4-4cde-83f4-6d954d7ae9a9`, runtime `cb58c70b…` (build 4), commit `8c56ae4`. It is the first update for this runtime. Public manifest returns this id with `expo-signature`; bundle 200, 14119146 bytes, SHA-256 `30d43a58…06d6` equals the record, contains `Usage limits`. Build 3 (runtime `b32a4b59…`) gets no update.
+- Desktop v0.1.170: Mac mini build, tests 388 (308 pass, 0 fail, 80 skipped), `npm audit` 0, `spctl` `source=Notarized Developer ID`. GitHub Release `Hermes-0.1.170-macOS-arm64.dmg` (147122339 bytes) and `.sha256`. Update feed: 0.1.169 gets 0.1.170 (zip 134312680 bytes, SHA-256 `e7c164e7…a87c`); 0.1.170 gets 204. Release v0.1.168 pruned (keep newest 2).
+- Rollback: plugin `current` back to `releases/0.2.79` and a Gateway restart; App `git revert 0c4c03e`, restart Expo, TestFlight `rollback --platform ios --runtime cb58c70b01e88555c25e32b4a948a27c975fa102 --embedded`; desktop: release a higher version.
+- Pending: Jamie restarts `hermes-gateway.service`; then check the authenticated capability `provider_usage` and `GET /v1/provider-usage` on hermes-app-dev and jamie. Mac (v0.1.170) and iPhone (Expo Go reload; TestFlight build 4, two cold launches) acceptance.
