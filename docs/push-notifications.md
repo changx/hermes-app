@@ -71,5 +71,7 @@ TestFlight build (build 4). Build 3 keeps its last update until the new build is
   returned `403 BadEnvironmentKeyInToken` (production-only key).
 - Client: `scripts/client-check.sh` 208/208; mobile `tsc` clean; mobile `npm test` 323/323;
   `expo export --platform ios` contains the new code.
+- TestFlight build 4 (commit `6ad3720` + build-script fix): runtime `cb58c70b…`, Apple Distribution signature, profile "iOS Team Store Provisioning Profile: space.tuly.hermesapp", `aps-environment=production` in the signed app, `altool` validate and upload OK (delivery `396fd7e6-6998-49a6-8315-6c970c2e189d`), App Store Connect `VALID` + `IN_BETA_TESTING`.
+- Plugin P1 suite (main `70d0e10` vs branch): one extra failure, `test_native_commands_runner.py::test_real_native_command_replies_are_history_only`. Run alone 3 times on each tree it failed once on each (different assertions), so it is an intermittent test, not a push regression.
 - Not yet verified: build 4 on the iPhone, the permission prompt, delivery in background, lock
   screen and foreground, and the tap target. These need the TestFlight build and Jamie's iPhone.

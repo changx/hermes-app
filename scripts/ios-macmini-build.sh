@@ -61,6 +61,14 @@ xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
   DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   archive > "$ROOT/archive.log" 2>&1 || { tail -40 "$ROOT/archive.log"; fail archive; }
 tail -3 "$ROOT/archive.log"
+# Sign the archived app ad hoc with the project's entitlements: the export re-signs for the App Store
+# and keeps the entitlements of the existing signature. Without this, aps-environment is lost.
+APP_IN_ARCHIVE=$(ls -d "$ARCHIVE"/Products/Applications/*.app | head -1)
+ENT_FILE="ios/$SCHEME/$SCHEME.entitlements"
+if [ -f "$ENT_FILE" ]; then
+  codesign --force --sign - --entitlements "$ENT_FILE" --timestamp=none "$APP_IN_ARCHIVE" || fail adhoc-sign
+  codesign -d --entitlements :- "$APP_IN_ARCHIVE" 2>/dev/null | plutil -extract aps-environment raw - 2>/dev/null | sed 's/^/archive aps-environment=/'
+fi
 
 step export
 cat > "$ROOT/ExportOptions.plist" <<EOF
