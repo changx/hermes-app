@@ -52,3 +52,13 @@ gets nothing.
 - `tests/session-notifications.test.mjs`: 5 tests (result versions, first read silent, new
   automation Session, bridged Sessions, page baseline, failures window, foreground rule, wiring).
 - Not yet verified: real notifications on Jamie's Mac (banner, click target, focused-tab silence).
+
+## Release record: desktop v0.1.168 (2026-12-19)
+
+- Commit `1af4e73` (feature) + `2e41431` (version bump), tag `v0.1.168`, pushed atomically with `main`.
+- Mac mini build (`scripts/macmini-desktop-release.sh`, one run): `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`, `The validate action worked!`, `source=Notarized Developer ID`, DMG notarization `Accepted` (`b12d01dd-60f7-4a33-80f0-a4248f4216ca`). GitHub Release has the DMG and `.sha256` (checksum OK); the update zip is on the in-app update feed.
+- All 12 `App code SHA-256` lines match a local `npm run build` of the tag; `dist/main/index.cjs` contains the notification sentences and `shownThreadIds`.
+- Candidate gate: `session-notifications.test.mjs` 5/5; full `desktop:check` with Chrome + Electron: the failures (7 Chromium, `native-tabs` "full history" timeout, once `page-menu-native` "Cmd+G wraps") also occur on `origin/main` under the same load; both Electron files passed 3/3 alone on the candidate and on `origin/main`. `npm audit` 0.
+- No mobile change: no Expo restart and no iOS update.
+- Rollback: release a higher version with `git revert 1af4e73` (the update feed does not downgrade).
+- Open: notification banner, click target and focused-tab silence on Jamie's Mac.
