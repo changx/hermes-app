@@ -391,6 +391,13 @@ const registerDesktopApi = (): void => {
     else if (!isShell(event.sender)) throw new Error('Shell action required');
     return service.threadUsage(threadId);
   });
+  // Provider usage limits of the Session's connection, with the same access rule as its token usage.
+  handle('desktop:provider-usage', async (event, id: unknown) => {
+    trustedSender(event); const threadId = text(id, 200), page = tabs?.sender(event.sender);
+    if (page) { if (threadId !== target(event)) throw new Error('Tab target mismatch'); }
+    else if (!isShell(event.sender)) throw new Error('Shell action required');
+    return service.providerUsage(threadId);
+  });
   // Member lists belong to the requesting Session page, never another tab/connection.
   handle('desktop:external-members', (event, id: unknown) => {
     const threadId = text(id, 200);

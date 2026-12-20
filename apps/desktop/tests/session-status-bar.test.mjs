@@ -235,3 +235,70 @@ test('Chromium: without server model support there is no Switch model button; of
   const offline = await runPage('status-bar-model-offline', page(`ensure('disabled offline',q('[aria-label="Switch model"]').disabled);`, { labels: [], model: true, state: 'suspended' }));
   assert.equal(offline.failure, undefined, JSON.stringify(offline));
 });
+
+// Provider usage limits after the token usage: the default provider's most used window; a dialog lists every provider.
+const LIMITS = `{provider:'anthropic',providers:[
+  {id:'openai-codex',name:'OpenAI Codex',windows:[{label:'Weekly',usedPercent:3,resetsAt:Date.now()+3*86400000,scope:'account'}],accounts:[],pending:false},
+  {id:'anthropic',name:'Anthropic',windows:[{label:'Current session',usedPercent:27,resetsAt:Date.now()+200*60000,scope:'account'},{label:'Current week',usedPercent:44.9,resetsAt:null,scope:'account'}],accounts:[],pending:false},
+  {id:'custom:venice',name:'Venice',windows:[],accounts:[],pending:false},
+  {id:'pool',name:'Pool',windows:[],accounts:[{label:null,state:'limited',resetsAt:Date.now()+45*60000,windows:[{label:'Weekly',usedPercent:100,resetsAt:null,scope:'account'}]}],pending:false}]}`;
+
+test('Chromium: the status bar shows the default provider limit after the token usage and opens every provider', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
+  for (const size of ['1100,700', '640,700']) {
+    const result = await runPage(`session-status-limits-${size.split(',')[0]}`, page(`
+      const asked=[];
+      window.hermesDesktop.threadUsage=async()=>({contextTokens:28202,totalTokens:206250929,cache:null});
+      window.hermesDesktop.providerUsage=async id=>{asked.push(id);return ${LIMITS}};
+      flushSync(()=>root.render(<DesktopShellView snapshot={{...snapshot,threads:[{...snapshot.threads[0],lastMessageAt:7}]}} viewRole="tab" />)); await wait(150);
+      const bar=q('.session-status-bar'), limits=q('.status-limits'), usage=q('.status-usage'), b=rect(bar);
+      ensure('limits button exists',limits);
+      ensure('limits is the last item, right of the usage, one line',bar.lastElementChild===limits&&rect(limits).left>=rect(usage).right&&Math.abs(rect(limits).right-(b.right-10))<=2&&rect(limits).height<=b.height);
+      ensure('every tool stays visible',[...qa('.status-actions button')].every(x=>rect(x).width>0&&rect(x).right<=rect(usage).left+1));
+      checks.asked=asked.slice(); checks.text=limits.textContent; checks.tip=limits.dataset.tooltip;
+      limits.click(); await wait(60);
+      const dialog=q('.limits-dialog');
+      ensure('dialog opens',dialog);
+      checks.providers=qa('.limits-provider h3').map(x=>x.textContent);
+      checks.values=qa('.limits-window-value').map(x=>x.textContent);
+      checks.meters=qa('.limits-bar').map(x=>x.getAttribute('aria-valuenow'));
+      checks.none=qa('.limits-none').map(x=>x.textContent);
+      checks.account=q('.limits-account-head')?.textContent;
+      dialog.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await wait(60);
+      ensure('Escape closes',!q('.limits-dialog'));
+    `, { labels: MANY }), size);
+    assert.equal(result.failure, undefined, JSON.stringify(result));
+    assert.deepEqual(result.asked, ['t']);
+    assert.equal(result.text, 'Anthropic 44%');
+    assert.equal(result.tip, 'Anthropic, Current week: 44% used. Show usage limits of every provider.');
+    assert.deepEqual(result.providers, ['AnthropicDefault', 'OpenAI Codex', 'Venice', 'Pool']);
+    assert.deepEqual(result.values, ['27% used', '44% used', '3% used', '100% used']);
+    assert.deepEqual(result.meters, ['27', '44', '3', '100']);
+    assert.deepEqual(result.none, ['This provider does not report usage limits.']);
+    assert.equal(result.account, 'Account 1Limit reached');
+  }
+});
+
+test('Chromium: a pending provider is read once more; no limits shows nothing', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
+  const retry = await runPage('session-status-limits-pending', page(`
+    const asked=[]; const replies=[{provider:'anthropic',providers:[{id:'anthropic',name:'Anthropic',windows:[],accounts:[],pending:true}]},${LIMITS}];
+    window.hermesDesktop.threadUsage=async()=>null;
+    window.hermesDesktop.providerUsage=async id=>{asked.push(id);return replies.shift()??null};
+    flushSync(()=>root.render(<DesktopShellView snapshot={{...snapshot,threads:[{...snapshot.threads[0],lastMessageAt:8}]}} viewRole="tab" />)); await wait(150);
+    checks.before=q('.status-limits')?.textContent ?? null;
+    await wait(5300);
+    checks.asked=asked.slice(); checks.after=q('.status-limits')?.textContent;
+    const b=rect(q('.session-status-bar')); ensure('alone at the right end',Math.abs(rect(q('.status-limits')).right-(b.right-10))<=2);
+  `, { labels: ['bug'] }));
+  assert.equal(retry.failure, undefined, JSON.stringify(retry));
+  assert.equal(retry.before, null, 'nothing to show before the second reading');
+  assert.deepEqual(retry.asked, ['t', 't']);
+  assert.equal(retry.after, 'Anthropic 44%');
+  for (const reply of ['async()=>null', 'async()=>{throw Error("offline")}', `async()=>({provider:'x',providers:[{id:'x',name:'X',windows:[],accounts:[],pending:false}]})`]) {
+    const none = await runPage('session-status-limits-none', page(`
+      window.hermesDesktop.threadUsage=async()=>null; window.hermesDesktop.providerUsage=${reply};
+      flushSync(()=>root.render(<DesktopShellView snapshot={{...snapshot,threads:[{...snapshot.threads[0],lastMessageAt:9}]}} viewRole="tab" />)); await wait(150);
+      ensure('no limits element',!q('.status-limits'));
+    `, { labels: ['bug'] }));
+    assert.equal(none.failure, undefined, JSON.stringify(none));
+  }
+});

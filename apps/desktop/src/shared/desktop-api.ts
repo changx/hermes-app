@@ -5,6 +5,7 @@ import type { Automation, AutomationThread } from '../../../../packages/client/s
 import type { ConnectionGroups } from '../../../../packages/client/src/connectionGroups';
 import type { ExternalAction, ExternalFile, ThreadExternal } from '../../../../packages/client/src/externalChat';
 import type { ExternalMember } from '../../../../packages/client/src/mentions';
+import type { ProviderUsage } from '../../../../packages/client/src/providerUsage';
 
 export type DesktopTabKind = 'new' | 'session' | 'automation' | 'automations' | 'remote-screen';
 export type DesktopPhase = "restoring" | "unpaired" | "pairing" | "connected";
@@ -338,6 +339,8 @@ export interface HermesDesktopApi {
   showSessionCard(card: SessionCardRequest | null): Promise<void>;
   /** Context size and total tokens of a Session (main window: any row; Session page: its own Session). `null` when unavailable. */
   threadUsage(threadId: string): Promise<DesktopThreadUsage | null>;
+  /** Usage limits of every provider of the Session's connection (same access as `threadUsage`). `null` when unavailable. */
+  providerUsage(threadId: string): Promise<DesktopProviderUsage | null>;
   completeNewTab(): Promise<void>;
   /** Main window or the Automations tab: scheduled jobs of every connection; `cursors` continues the list. */
   listAutomations(cursors?: Readonly<Record<string, string>>): Promise<DesktopAutomationList>;
@@ -493,6 +496,9 @@ export interface HermesDesktopApi {
  * Tokens of one Session: the latest request's context after compaction (null when unknown), the cumulative
  * total, and the prompt cache of the latest turn's first request (tokens read from the cache of all input; null without data).
  */
+/** Usage limits of every configured provider of one connection; see packages/client/src/providerUsage.ts. */
+export type DesktopProviderUsage = ProviderUsage;
+
 export type DesktopThreadUsage = Readonly<{ contextTokens: number | null; totalTokens: number; cache: Readonly<{ readTokens: number; promptTokens: number }> | null }>;
 
 /** Sidebar Session card content and where its row is. Coordinates are main-window content (CSS) pixels. */

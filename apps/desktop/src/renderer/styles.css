@@ -924,6 +924,26 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 /* Token usage at the right end; it keeps its width, the labels give up room first. */
 .status-usage { flex: none; margin-left: auto; padding: 0 4px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
 .status-usage:focus-visible { outline: 2px solid var(--app-accent, #3b82f6); outline-offset: 1px; }
+.status-limits { flex: none; margin-left: auto; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+.status-usage + .status-limits { margin-left: 6px; }
+.status-limits:hover { background: #dfe7f1; }
+.status-limits:focus-visible { outline: 2px solid var(--app-accent, #3b82f6); outline-offset: 1px; }
+/* Usage limits dialog: every provider of the connection with its windows. */
+.limits-dialog { width: min(480px, 100%); max-height: min(640px, calc(100vh - 48px)); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.limits-dialog h2 { margin: 0; }
+.limits-list { min-height: 0; overflow: auto; display: grid; gap: 14px; }
+.limits-provider h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 1em; }
+.limits-default { padding: 1px 6px; border-radius: 6px; background: #eef3fa; color: var(--app-muted); font-size: calc(var(--app-font-size) * .8); font-weight: 500; }
+.limits-windows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.limits-window-head, .limits-account-head { display: flex; justify-content: space-between; gap: 10px; }
+.limits-window-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.limits-bar { height: 6px; margin-top: 4px; border-radius: 3px; background: #e7ecf2; overflow: hidden; }
+.limits-bar span { display: block; height: 100%; background: var(--app-accent, #3b82f6); }
+.limits-bar-high span { background: #c2410c; }
+.limits-window-reset, .limits-account-state, .limits-none { color: var(--app-muted); font-size: calc(var(--app-font-size) * .85); }
+.limits-none { margin: 0; }
+.limits-account + .limits-account { margin-top: 10px; }
+.limits-account .limits-windows { margin-top: 6px; }
 /* Labels sit below the buttons and wrap onto as many rows as they need; the toolbar grows with them. */
 /* Always-visible actions under a final reply; quiet until hovered. */
 .message-toolbar { display: flex; align-items: center; gap: 2px; margin: 8px 0 0 -6px; }

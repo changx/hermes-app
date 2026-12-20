@@ -14,7 +14,7 @@ import { LivePageClient } from "../../../../packages/client/src/livePages";
 import { buildSessionLink, parseSessionLink, sessionServer } from "../../../../packages/client/src/sessionLinks";
 import { attachmentPageUrl } from "../../../../packages/client/src/attachmentPages";
 import { sendToMainText, sideFailure, type SideFailure } from "../../../../packages/client/src/sideChats";
-import type { ChannelInput, DesktopAttachment, DesktopThreadUsage, DesktopProjectWorkspace, DesktopSnapshot, PairingRequest, ProjectAgentsResult, ProjectFolderResult, SendMessageInput, StartThreadInput, ThreadCreation, ThreadInput } from "../shared/desktop-api";
+import type { ChannelInput, DesktopAttachment, DesktopThreadUsage, DesktopProviderUsage, DesktopProjectWorkspace, DesktopSnapshot, PairingRequest, ProjectAgentsResult, ProjectFolderResult, SendMessageInput, StartThreadInput, ThreadCreation, ThreadInput } from "../shared/desktop-api";
 import type { Automation, AutomationDetail, AutomationPage } from "../../../../packages/client/src/automations";
 import type { FileSearchPage, SessionFile, SessionFileList } from "../../../../packages/client/src/sessionFiles";
 import type { SessionTextPage, SessionTextRefinement } from "../../../../packages/client/src/sessionText";
@@ -1341,6 +1341,13 @@ export class DesktopConnectionService {
     const client = this.client;
     if (!client?.supportsThreadUsage) return null;
     try { return (await client.threadUsage(threadId)) ?? null; } catch { return null; }
+  }
+
+  /** Usage limits of every provider of this connection; null when the server does not report them or the read fails. */
+  async providerUsage(): Promise<DesktopProviderUsage | null> {
+    const client = this.client;
+    if (!client?.supportsProviderUsage) return null;
+    try { return (await client.providerUsage()) ?? null; } catch { return null; }
   }
 
   async exportConversation(threadId = this.selectedThreadId): Promise<{ ok: true; saved: boolean } | { ok: false }> {

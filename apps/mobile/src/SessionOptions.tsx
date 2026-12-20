@@ -9,6 +9,7 @@ import { Notice, channelRoute, labelsRoute, sessionFilesRoute, useApp } from './
 import { copyWithToast } from './CopyToast';
 import { SettingsPage, SettingsRow, SettingsSection, SettingsValueRow } from './SettingsUI';
 import { ThreadModelPicker } from './ThreadModelPicker';
+import { ProviderLimitsSection } from './ProviderLimitsSection';
 import { newSend } from './send';
 import { useSessionNavigation } from './sessionNavigation';
 import { runningFirst } from '../../../packages/client/src/todo';
@@ -111,6 +112,7 @@ export function SessionOptionsScreen({ threadId }: { threadId: string }) {
       <SettingsValueRow first={usage.contextTokens === null && !usage.cache} title="Total" detail="All requests in this session" value={`${formatTokens(usage.totalTokens)} tokens`}
         label={`Total, ${exactTokens(usage.totalTokens)} tokens used by this session`} />
     </SettingsSection>}
+    <ProviderLimitsSection client={client} />
     <SettingsSection title="App">
       <SettingsRow first title="Settings" onPress={() => router.push('/settings')} />
     </SettingsSection>

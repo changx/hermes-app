@@ -201,3 +201,36 @@ test('side chats: the source lists its side chats; a side chat links back to its
   assert.ok(!labels(side).some(label => label.startsWith('Side: ')), 'a side chat lists no side chats');
   side.unmount();
 });
+
+const LIMITS = { provider: 'anthropic', providers: [
+  { id: 'openai-codex', name: 'OpenAI Codex', windows: [{ label: 'Weekly', usedPercent: 3, resetsAt: null, scope: 'account' }], accounts: [], pending: false },
+  { id: 'anthropic', name: 'Anthropic', windows: [{ label: 'Current week', usedPercent: 44.9, resetsAt: Date.now() + 200 * 60_000, scope: 'account' }, { label: 'Opus', usedPercent: 10, resetsAt: null, scope: 'model' }], accounts: [], pending: false },
+  { id: 'pool', name: 'Pool', windows: [], accounts: [{ label: null, state: 'limited', resetsAt: null, windows: [] }, { label: 'Work', state: 'ready', resetsAt: null, windows: [{ label: 'Weekly', usedPercent: 12, resetsAt: null, scope: 'account' }] }], pending: false },
+  { id: 'custom:venice', name: 'Venice', windows: [], accounts: [], pending: false },
+] };
+
+test('Usage limits lists every provider window, the default provider first, read once when the page opens', async () => {
+  reset(); state.app = app([thread()]); let asked = 0;
+  Object.assign(state.app.client, { supportsProviderUsage: true, providerUsage: async () => { asked++; return LIMITS; } });
+  let root; await act(async () => { root = create(React.createElement(SessionOptionsScreen, { threadId: 'th_1' })); });
+  assert.equal(asked, 1);
+  const rows = usageRows(root);
+  assert.match(rows[0], /^Anthropic · Current week, 44% used\. Resets in 3h( (19|20)m)?$/);
+  assert.deepEqual(rows.slice(1), ['Anthropic · Opus, 10% used', 'OpenAI Codex · Weekly, 3% used', 'Pool · Account 1, Limit reached', 'Pool · Work · Weekly, 12% used', 'Venice, does not report usage limits']);
+  const values = root.root.findAll(node => node.type === 'Text').map(node => node.props.children);
+  assert.ok(values.includes('Usage limits') && values.includes('44%') && values.includes('Some models') && values.includes('No data'), String(values));
+  assert.deepEqual(labels(root), ['Edit labels, bug, ios', 'Copy session link', 'Archive session', 'Settings'], 'limit rows are not buttons');
+  root.unmount();
+});
+
+test('Usage limits hides without support, after a failed read, or when no provider reports a window', async () => {
+  for (const client of [{ supportsProviderUsage: false, providerUsage: async () => { throw Error('must not read'); } },
+    { supportsProviderUsage: true, providerUsage: async () => { throw Error('offline'); } },
+    { supportsProviderUsage: true, providerUsage: async () => ({ provider: '', providers: [{ id: 'x', name: 'X', windows: [], accounts: [], pending: false }] }) }]) {
+    reset(); state.app = app([thread()]); Object.assign(state.app.client, client);
+    let root; await act(async () => { root = create(React.createElement(SessionOptionsScreen, { threadId: 'th_1' })); });
+    assert.deepEqual(usageRows(root), []);
+    assert.ok(!root.root.findAll(node => node.type === 'Text').some(node => node.props.children === 'Usage limits'));
+    root.unmount();
+  }
+});

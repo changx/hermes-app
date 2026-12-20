@@ -8,6 +8,7 @@ import { connectionHint } from './navigation-panel';
 import { MessageIcon } from './message-toolbar';
 import { openSideChats, SideIcon } from './side-chats';
 import { usageDescription, usageText, useThreadUsage } from './thread-usage';
+import { ProviderLimits } from './provider-usage';
 
 const safely = (task: Promise<unknown>) => void task.catch(() => {});
 const stateName: Record<DesktopSnapshot['connectionState'], string> = { online: 'Online', connecting: 'Connecting', syncing: 'Connecting', retrying: 'Reconnecting', suspended: 'Offline', blocked: 'Needs attention' };
@@ -168,5 +169,7 @@ export function SessionStatusBar({ snapshot, thread, sides = [], todo, todoBusy,
     {labels && <StatusLabels markers={withoutTodo(thread?.markers)} onSearch={label => safely(window.hermesDesktop.searchLabel(label))} />}
     {/* Context after compaction and total tokens; read again when a turn ends. Focusable so the keyboard reaches the tooltip. */}
     {usage && <span className="status-usage" tabIndex={0} role="note" aria-label={usageDescription(usage)} data-tooltip={usageDescription(usage)}>{usageText(usage)}</span>}
+    {/* Usage limits of the connection's providers (docs/provider-usage.md); opens every provider. */}
+    <ProviderLimits connectionKey={snapshot.connectionKey} threadId={thread?.id} running={thread?.running ?? false} lastMessageAt={thread?.lastMessageAt} />
   </div>;
 }
