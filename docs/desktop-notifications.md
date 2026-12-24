@@ -79,3 +79,14 @@ walked away (Mac still online), the phone does.
 - No mobile change: no Expo restart and no iOS update.
 - Rollback: release a higher version with `git revert 1af4e73` (the update feed does not downgrade).
 - Open: notification banner, click target and focused-tab silence on Jamie's Mac.
+
+## Release record: desktop v0.1.171 + plugin 0.2.81 (2026-12-23)
+
+- Plugin `v0.2.81` (`3f6d1a3`, feature `d34a097`): presence registry in memory (no schema change), `PUT /v1/push/presence`, phone hold of 2 min. `current` -> `releases/0.2.81`; the release directory equals `git archive v0.2.81` except `README.txt`. Tag `v0.2.80` (`b0442a3`) was missing and is now pushed. P1: base and candidate both 42 failures, none only on the candidate.
+- Desktop: feature `6ab91b7`, `fix(deps)` `e3f7d76` (es-toolkit 1.54.0, parse5 8.1.1; the nested katex fix that needs mermaid 13 was left out), bump `517b571`, tag `v0.1.171`, pushed atomically with `main`.
+- Mac mini build: the first run stopped after the app notarization with `HTTPClientError.connectTimeout`; the rerun of the same tag passed. 311 pass / 0 fail, audit 0, `Authority=Developer ID Application: Nan Zhang (4R5932XFRV)`, `The validate action worked!`, `source=Notarized Developer ID`, DMG notarization `Accepted` (`b9f8247b-3465-47b1-8b8a-5551766cd629`). GitHub Release has the DMG and `.sha256` (checksum OK).
+- All 12 `App code SHA-256` lines match a local `npm run build` of the tag; `dist/main/index.cjs` contains `push/presence`.
+- Candidate gate `dp2`: client, mobile tsc/test, both exports OK; `desktop:check` failures are 7 Chromium + Electron `native-tabs`, a subset of the `origin/main` baseline set.
+- Mobile: `packages/client` gained only the presence call, which mobile does not use.
+- Rollback: plugin `current` -> `releases/0.2.80` and restart; desktop: release a higher version with `git revert 6ab91b7`.
+- Open: Gateway restart to load 0.2.81; then check on Jamie's Mac and iPhone that a push waits 2 min while he is active and comes at once when the Mac is locked.
