@@ -1343,6 +1343,13 @@ export class DesktopConnectionService {
     try { return (await client.threadUsage(threadId)) ?? null; } catch { return null; }
   }
 
+  /** Reports whether the user is at this computer, when the server holds phone notifications for it. Errors are dropped: the report repeats. */
+  async reportPresence(active: boolean): Promise<void> {
+    const client = this.client;
+    if (!client?.pushPresenceInterval || this.status().phase !== 'connected') return;
+    try { await client.reportPresence(active); } catch { /* The next report retries; the server lets presence expire. */ }
+  }
+
   /** Usage limits of every provider of this connection; null when the server does not report them or the read fails. */
   async providerUsage(): Promise<DesktopProviderUsage | null> {
     const client = this.client;

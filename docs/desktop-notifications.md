@@ -27,6 +27,23 @@ Local notifications from the live data the Mac app already receives ("做 1"). N
 it would need a macOS provisioning profile in the Developer ID build. Limit accepted: a quit app
 gets nothing.
 
+## Phone hold (2026-12-19)
+
+Decision (Jamie): while he is at the Mac, the phone does not ring for what the Mac already shows; when he has
+walked away (Mac still online), the phone does.
+
+- "At the Mac" = the Mac app runs, macOS had keyboard or pointer input in the last 2 minutes (any app counts),
+  the screen is not locked and the system is not asleep (`apps/desktop/src/main/presence.ts`, Electron
+  `powerMonitor.getSystemIdleState(120)` plus the lock/suspend events).
+- The app reports this to every connected server whose capabilities include `push_presence`
+  (`PUT /v1/push/presence`): every 30 s while present, at once when it changes. The server keeps a report
+  for 90 s, so a quit app, a lost network or a sleeping Mac ends presence by itself.
+- While some Mac of the profile is present, the server holds each phone notification for 2 minutes. Reading
+  the result (on any device) or answering the approval/question cancels it; otherwise it goes to the phone.
+  Failures always reach the phone after the hold. With no Mac present, the phone rings at once (unchanged).
+- Server side: plugin `docs/push.md` § Desktop presence.
+- This replaces the earlier rule "no cross-device notification suppression" for this one case.
+
 ## How it works
 
 `apps/desktop/src/main/session-notifications.ts` (pure, node-tested) compares snapshots:

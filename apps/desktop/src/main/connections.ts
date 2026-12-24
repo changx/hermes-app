@@ -493,6 +493,8 @@ export class DesktopConnections {
   async archiveThread(id: string): Promise<void> { const r = this.route(id); await r.account.service.archiveThread(r.raw); }
   async threadUsage(id: string) { const r = this.route(id); return r.account.service.threadUsage(r.raw); }
   async providerUsage(id: string) { return this.route(id).account.service.providerUsage(); }
+  /** Every connection: the user is (not) at this computer (docs/desktop-notifications.md § Phone hold). */
+  async reportPresence(active: boolean): Promise<void> { await Promise.all([...this.accounts.values()].map(a => a.service.reportPresence(active))); }
   async externalMembers(id: string) { const r = this.route(id); return r.account.service.externalMembers(r.raw); }
   async saveThreadLabels(id: string, markers: string[], timestamp: number, key: string) { const r = this.route(id); return r.account.service.saveThreadLabels(r.raw, markers, timestamp, key); }
   async markResultRead(id: string, version: number, ref: number): Promise<void> { const r = this.route(id); await r.account.service.markResultRead(r.raw, version, ref); }

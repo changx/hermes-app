@@ -41,6 +41,7 @@ import { relayRemoteScreen } from "./remote-screen";
 import { RemoteScreenWindows } from "./remote-screen-window";
 import { DesktopUpdater, UPDATE_FEED_BASE } from "./updater";
 import { SessionNotices, showsNotice } from "./session-notifications";
+import { ACTIVE_IDLE_SECONDS, PRESENCE_CHECK_SECONDS, PresenceReporter } from "./presence";
 import { downloadPercent, updateCheckDialog, updateMenuItem, updateNotice, updateReadyVersion } from "./app-menu";
 import { downloadUpdate, fetchFeed, stageWithSquirrel, type FetchLike } from "./update-io";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
@@ -906,6 +907,16 @@ app.whenReady().then(async () => {
   void appIcon.load();
   mcpHost.start();
   powerMonitor.on("resume", () => { void service.resumeConnection(); updater.resumed(); });
+  // Phone hold: each server learns whether the user is at this Mac (docs/desktop-notifications.md § Phone hold).
+  // The lock event comes before the system idle state reads "locked", so the events set flags of their own.
+  let suspended = false, locked = false;
+  const presence = new PresenceReporter(active => { void service.reportPresence(active); });
+  const checkPresence = () => { if (shutdownPhase === "running") presence.update({ idleState: locked ? "locked" : powerMonitor.getSystemIdleState(ACTIVE_IDLE_SECONDS), suspended }, Date.now() / 1000); };
+  powerMonitor.on("suspend", () => { suspended = true; checkPresence(); });
+  powerMonitor.on("resume", () => { suspended = false; checkPresence(); });
+  powerMonitor.on("lock-screen", () => { locked = true; checkPresence(); });
+  powerMonitor.on("unlock-screen", () => { locked = false; checkPresence(); });
+  setInterval(checkPresence, PRESENCE_CHECK_SECONDS * 1000).unref();
   createMainWindow();
   browserControl = new DesktopBrowserControl({
     accounts: () => service.browserAccounts(),

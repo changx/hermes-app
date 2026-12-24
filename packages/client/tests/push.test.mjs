@@ -45,3 +45,21 @@ test('foreground rule: only the visible Session of the same connection is silent
   assert.equal(showsInForeground(true,null,{connection:'primary',thread:'th_a'}),true);
   assert.equal(showsInForeground(true,visible,{connection:null,thread:'th_a'}),true);
 });
+
+test('desktop presence: parsed with push only, reported with PUT, a no-op on servers without it', async () => {
+  const calls=[];
+  const make=extra=>new HermesClient({token:()=>'synthetic',requestTimeoutMs:200,socket:{connect:async()=>{throw new Error('offline');}},
+    http:{request:async(method,path,token,body)=>{calls.push([method,path,body]);
+      if(path==='/v1/capabilities') return {status:200,body:{protocol:1,...extra}};
+      return {status:200,body:{active:body.active,ttl:90}};}}});
+  const target={instance:INSTANCE,topic:'space.tuly.hermesapp'};
+  const full=make({push:target,push_presence:{interval:30,ttl:90}}); await full.capabilities();
+  assert.equal(full.pushPresenceInterval,30);
+  await full.reportPresence(true); await full.reportPresence(false);
+  assert.deepEqual(calls.filter(c=>c[1]==='/v1/push/presence'),[['PUT','/v1/push/presence',{active:true}],['PUT','/v1/push/presence',{active:false}]]);
+  calls.length=0;
+  for (const extra of [{push:target},{push_presence:{interval:30}},{push:target,push_presence:{interval:1}},{push:target,push_presence:true}]) {
+    const c=make(extra); await c.capabilities(); assert.equal(c.pushPresenceInterval,undefined); await c.reportPresence(true);
+  }
+  assert.equal(calls.filter(c=>c[1]==='/v1/push/presence').length,0);
+});
