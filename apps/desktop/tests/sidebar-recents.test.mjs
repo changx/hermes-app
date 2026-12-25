@@ -44,6 +44,23 @@ test('Recents never hides a running Session, even with more than 10 running', ()
   assert.equal(first.rows.length, RECENT_BATCH + 3); assert.equal(first.hasMore, false);
 });
 
+test('A side chat places its source Session in Recents and Todo; the row keeps its own state', () => {
+  const { todoWindow } = mod.exports;
+  const source = row('source', seconds - 3600, { markers: ['todo'] }), other = row('other', seconds - 600, { markers: ['todo'] });
+  const running = new Map([['source', [row('side', seconds - 900, { running: true })]]]);
+  const first = recentWindow([other, source], now, 0, running);
+  assert.deepEqual(first.rows.map(t => t.id), ['source', 'other'], 'a running side chat keeps its source with the running rows');
+  assert.equal(first.rows[0], source, 'the row is the original Session');
+  assert.equal(first.rows[0].running, false, 'the source itself is not shown as running');
+  assert.deepEqual(todoWindow([other, source], 0, running).rows.map(t => t.id), ['source', 'other']);
+  // A newer side chat message alone moves the source up.
+  assert.deepEqual(recentWindow([other, source], now, 0, new Map([['source', [row('side', seconds - 30)]]])).rows.map(t => t.id), ['source', 'other']);
+  // An old source Session comes back into Recents while its side chat runs.
+  const old = row('old', seconds - 80 * 3600);
+  assert.deepEqual(recentWindow([old], now, 0, new Map([['old', [row('side', seconds - 80 * 3600, { running: true })]]])).rows.map(t => t.id), ['old']);
+  assert.deepEqual(recentWindow([old], now).rows.map(t => t.id), [], 'without side chats nothing changes');
+});
+
 // Production NativeWorkspace sidebar in real Chromium.
 test('Chromium: sidebar starts with New chat, then the search box, Recents, then Projects with plus', { skip: !process.env.HERMES_TEST_CHROME }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'sidebar-recents-'));
