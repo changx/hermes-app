@@ -100,6 +100,11 @@ Side chat 解决这个问题：
    - 源 Thread 的卡片下方列出运行中或有未读结果的 side chat：图标、标题、运行状态和未读点；运行中的在前，最多 3 条，其余显示 "N more side chats"。点一条直接打开该 side chat；点卡片其他位置打开源 Thread。
    - 源 Thread 自己的 Running 和未读点只表示源 Thread，不因 side chat 改变（见第 3 节第 4 条）。
    - 已归档的 side chat 不计入。实现：`apps/mobile/src/recentRows.ts`。桌面侧边栏暂未改。
+   - 发布（2026-12-25，Jamie「合并发布」）：changx/hermes-app#14（合并 `d1ff83d`），同时发布状态标记改为形状区分（运行中为绿色圆环，未读为实心蓝点，见 [mobile-tabs-recents.md](mobile-tabs-recents.md)）。锁文件不变。候选检查：手机全套 326 项，325 通过，0 失败；`tsc` 通过；iOS、Android `expo export --no-bytecode` 通过。
+     - Expo Go：只重启 `hermes-app-expo.service`（PID 1832002 → 3763533）。公网 iOS、Android manifest 返回 200，SDK 58.0.0；两个 launch asset 返回 200，含 `more side chat` 和 `with unread results`。
+     - iOS（TestFlight build 4）：签名更新 `f53899ab-d2c9-4430-b7db-b65eb358a64c`，runtime `cb58c70b…`，提交 `d1ff83d`，bundle 14,124,455 字节；公网 manifest 返回这个 id 和 `expo-signature`，bundle 含上述标记。已安装的 App 下次冷启动时下载。
+     - 回滚：`git revert -m 1 d1ff83d` 后只重启 Expo；iOS `publish.mjs rollback --platform ios --runtime cb58c70b01e88555c25e32b4a948a27c975fa102 --to 4182a32c-0ca4-4cde-83f4-6d954d7ae9a9`。
+     - 待验收：iPhone 上的 Recents 卡片和圆环/圆点的可辨认程度。
 
 #### 两端相同
 
