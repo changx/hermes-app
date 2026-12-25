@@ -30,15 +30,38 @@ export const threadWindow = (threads: readonly DesktopThread[], channelId: strin
  */
 export const RECENT_BATCH = 10;
 
-export const recentWindow = (threads: readonly DesktopThread[], now: number, batches = 0) => {
-  const rows = threads.filter(thread => inRecents(thread, now / 1000)).sort(runningFirst);
-  const running = rows.filter(thread => thread.running === true), others = rows.filter(thread => thread.running !== true);
-  const count = (Math.max(0, batches) + 1) * RECENT_BATCH;
-  return { rows: [...running, ...others.slice(0, count)], hasMore: others.length > count };
+/** Side chats by source Session ID (`sideChatsBySource`); only their state and activity time are read. */
+export type SideActivity = ReadonlyMap<string, readonly Pick<DesktopThread, 'running' | 'lastMessageAt'>[]>;
+
+/**
+ * The state that places a Session in Recents and Todo (docs/side-chat.md): a running
+ * side chat counts as running, and the newest side chat message counts as activity.
+ * The row itself still shows only the Session's own Running and unread state.
+ */
+const withSides = (thread: DesktopThread, sides?: SideActivity): DesktopThread => {
+  const list = sides?.get(thread.id);
+  if (!list?.length) return thread;
+  const times = [thread.lastMessageAt, ...list.map(side => side.lastMessageAt)].filter((at): at is number => at !== undefined);
+  return { ...thread, running: thread.running === true || list.some(side => side.running === true), ...(times.length ? { lastMessageAt: Math.max(...times) } : {}) };
+};
+/** Orders Sessions by their state with side chats, and returns the original rows. */
+const placed = (threads: readonly DesktopThread[], sides?: SideActivity) => {
+  const original = new Map<DesktopThread, DesktopThread>();
+  for (const thread of threads) original.set(withSides(thread, sides), thread);
+  return { keys: [...original.keys()], rowOf: (key: DesktopThread) => original.get(key)! };
 };
 
-/** Sidebar Todo: every flagged Session of any age, running first, then newest activity. */
-export const todoWindow = (threads: readonly DesktopThread[], batches = 0) => {
-  const rows = todoSessions(threads), count = (Math.max(0, batches) + 1) * THREAD_BATCH;
-  return { rows: rows.slice(0, count), hasMore: rows.length > count };
+export const recentWindow = (threads: readonly DesktopThread[], now: number, batches = 0, sides?: SideActivity) => {
+  const { keys, rowOf } = placed(threads, sides);
+  const rows = keys.filter(thread => inRecents(thread, now / 1000)).sort(runningFirst);
+  const running = rows.filter(thread => thread.running === true), others = rows.filter(thread => thread.running !== true);
+  const count = (Math.max(0, batches) + 1) * RECENT_BATCH;
+  return { rows: [...running, ...others.slice(0, count)].map(rowOf), hasMore: others.length > count };
+};
+
+/** Sidebar Todo: every flagged Session of any age, running first (side chats included), then newest activity. */
+export const todoWindow = (threads: readonly DesktopThread[], batches = 0, sides?: SideActivity) => {
+  const { keys, rowOf } = placed(threads, sides);
+  const rows = todoSessions(keys), count = (Math.max(0, batches) + 1) * THREAD_BATCH;
+  return { rows: rows.slice(0, count).map(rowOf), hasMore: rows.length > count };
 };

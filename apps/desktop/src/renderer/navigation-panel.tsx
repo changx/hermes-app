@@ -106,8 +106,9 @@ export const NavigationPanel = memo(({ snapshot, onNewSession, draftThreads, onE
   }, [snapshot.selectedChannelId]);
   const projectName = new Map(snapshot.channels.map(channel => [channel.id, channel.name]));
   const connectionName = new Map(snapshot.channels.map(channel => [channel.id, channel.connectionName]));
-  const recents = recentWindow(available, now, recentBatches);
-  const todos = todoWindow(available, todoBatches);
+  // A side chat's activity places its source Session in Recents and Todo (docs/side-chat.md).
+  const recents = recentWindow(available, now, recentBatches, sideGroups);
+  const todos = todoWindow(available, todoBatches, sideGroups);
   const labelsFor = (thread: DesktopThread) => thread.supportsSessionLabels ?? snapshot.supportsSessionLabels === true;
   const connectionOf = (thread: DesktopThread) => snapshot.channels.find(c => c.id === thread.channelId)?.connectionKey ?? snapshot.connectionKey;
   const menuOnline = (thread: DesktopThread) => (snapshot.connections ? snapshot.connections.find(row => row.connectionKey === connectionOf(thread))?.state : snapshot.connectionState) === 'online' && listed.some(item => item.id === thread.id);
