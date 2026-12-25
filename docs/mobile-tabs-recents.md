@@ -34,7 +34,8 @@ Status: released in client v0.1.65 with plugin 0.2.22 (2026-10-11). Thread origi
 
 ### Recents tab
 
-- Rows from every saved connection, running first, then newest activity (see [todo-flag.md](todo-flag.md); a Todo section is above the list). Each row shows the Thread title, its channel and, with more than one connection, the connection name, then time, Running and the unread dot.
+- Rows from every saved connection, running first, then newest activity (see [todo-flag.md](todo-flag.md); a Todo section is above the list). Each row shows the Thread title, its channel and, with more than one connection, the connection name, then time, Running and the unread dot. Side chats count as activity of their source Thread; see [side-chat.md](side-chat.md) (phone, item 4).
+- Status marks differ by shape (`apps/mobile/src/StatusMarks.tsx`): running is a green ring next to the word Running; a completed, unread result is a solid blue dot. Green and blue dots of the same shape were hard to tell apart (Jamie, 2026-12-25). The same marks are on Channel Thread lists, Automation runs and side chat anchor marks.
 - The list refreshes with the directory and once per minute, so the 72-hour window moves.
 - A long press on a row opens the shared Session menu (see [mobile-session-options.md](mobile-session-options.md#session-menu-on-every-session-row)) on that row's connection.
 

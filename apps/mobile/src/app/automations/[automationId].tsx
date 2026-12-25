@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { RunningMark, UnreadDot } from '../../StatusMarks';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ConnectionScope, Notice, channelRoute, routeConnection, useApp } from '../../App';
@@ -155,8 +156,8 @@ function Detail({ automationId }: { automationId: string }) {
         <Text numberOfLines={2} style={s.heading}>{item.title}</Text>
         <Text numberOfLines={1} style={s.line}>{[channelName(item.channelId), item.runs > 1 ? `${item.runs} results` : undefined].filter(Boolean).join(' · ')}</Text>
       </View>
-      {running && <View style={s.runningRow}><View style={s.runningDot} /><Text style={s.runningText}>Running</Text></View>}
-      {unread && <View style={s.unreadDot} />}
+      {running && <View style={s.runningRow}><RunningMark /><Text style={s.runningText}>Running</Text></View>}
+      {unread && <UnreadDot />}
     </Pressable>; }}
     ListFooterComponent={next !== null ? <Pressable accessibilityRole="button" disabled={more} onPress={() => void loadMore()} style={s.more}>
       <Text style={s.link}>{more ? 'Loading…' : 'Show more'}</Text></Pressable> : undefined}
@@ -215,8 +216,7 @@ const s = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 14, marginBottom: 8 },
   pressed: { backgroundColor: '#eef3fa' },
   heading: { fontSize: 16, fontWeight: '600', color: '#172a40', marginBottom: 2 },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4DA3FF' },
-  runningRow: { flexDirection: 'row', alignItems: 'center', gap: 4 }, runningDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#238636' },
+  runningRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   runningText: { color: '#237a35', fontSize: 12, fontWeight: '600' },
   more: { alignItems: 'center', paddingVertical: 12 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
