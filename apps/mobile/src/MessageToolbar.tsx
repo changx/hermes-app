@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { RunningMark, UnreadDot } from './StatusMarks';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { Text } from './FontSize';
 import { openLink } from './openLink';
@@ -98,8 +99,8 @@ export function SideMark({ sides, onOpen }: { sides: readonly SideChatRow[]; onO
       <SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'forum' }} size={13} tintColor="#697b90" weight="regular" fallback={null} />
       <Text style={styles.markText}>{text}</Text>
       {suggested && <Text style={styles.markSuggested}>Suggested reply</Text>}
-      {running && <View style={[styles.dot, styles.running]} />}
-      {unread && <View style={[styles.dot, styles.unread]} />}
+      {running && <RunningMark />}
+      {unread && <UnreadDot />}
     </Pressable>
   </View>;
 }
@@ -109,7 +110,6 @@ const styles = StyleSheet.create({
   mark: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: '#cfd6de' },
   markText: { color: '#697b90', fontSize: 12 },
   markSuggested: { color: '#1f5fae', fontSize: 12, fontWeight: '600' },
-  dot: { width: 7, height: 7, borderRadius: 4 }, running: { backgroundColor: '#16a34a' }, unread: { backgroundColor: '#4DA3FF' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 8, marginLeft: -6 },
   button: { width: 34, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   pressed: { backgroundColor: '#ebe8df' },

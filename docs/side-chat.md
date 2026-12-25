@@ -94,6 +94,12 @@ Side chat 解决这个问题：
 1. Side chat 用 Expo Router 原生 Stack 全屏推入，返回手势和返回按钮回到源 Thread。
 2. 返回后源 Thread 保留原阅读位置、草稿和历史窗口（见 [live-session-pages.md](live-session-pages.md)）。
 3. Channel 的 Thread 列表不显示 side chat。用户从锚点标记，或源 Thread 的 Session options 中的 "Side chats" 列表进入。
+4. Recents 和 Todo 不把 side chat 列为单独的行。Side chat 的活动算作源 Thread 的活动（Jamie，2026-12-25）：
+   - 有运行中的 side chat 时，源 Thread 排在运行中的行里。源 Thread 本身已超出 72 小时也照样进入 Recents。
+   - 源 Thread 按自己和全部 side chat 中最新的活动时间排序，行上的时间也用这个时间。
+   - 源 Thread 的卡片下方列出运行中或有未读结果的 side chat：图标、标题、运行状态和未读点；运行中的在前，最多 3 条，其余显示 "N more side chats"。点一条直接打开该 side chat；点卡片其他位置打开源 Thread。
+   - 源 Thread 自己的 Running 和未读点只表示源 Thread，不因 side chat 改变（见第 3 节第 4 条）。
+   - 已归档的 side chat 不计入。实现：`apps/mobile/src/recentRows.ts`。桌面侧边栏暂未改。
 
 #### 两端相同
 

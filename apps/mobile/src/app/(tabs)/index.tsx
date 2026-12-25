@@ -12,6 +12,7 @@ import { TabHeader } from '../../TabHeader';
 import { mergeFileHits, mergeMessageHits, quickLabels, recentRows, searchRecentRows, todoRows, type FileHitRow, type MessageHitRow, type RecentRow } from '../../recentRows';
 import type { SessionTextHit } from '../../../../../packages/client/src/sessionText';
 import { TodoFlag } from '../../TodoFlag';
+import { RunningMark, UnreadDot } from '../../StatusMarks';
 import { ExternalMark } from '../../ExternalMark';
 import { externalMark } from '../../../../../packages/client/src/externalChat';
 import { hasTodo } from '../../../../../packages/client/src/todo';
@@ -33,6 +34,9 @@ type Messages = { state: 'idle' | 'loading' | 'ready'; found: readonly Found[]; 
 const NO_MESSAGES: Messages = { state: 'idle', found: [], ranking: false, refined: false, none: false, indexing: false, failed: 0 };
 type Files = { state: 'idle' | 'loading' | 'ready'; rows: readonly FileHitRow[]; failed: number };
 const NO_FILES: Files = { state: 'idle', rows: [], failed: 0 };
+// Side chats listed on one Recents row; the rest are counted.
+const SIDE_LINES = 3;
+const sideCount = (n: number, state: string) => `${n} side chat${n === 1 ? '' : 's'} ${state}`;
 const fileDate = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /**
@@ -191,20 +195,32 @@ export default function Recents() {
           </Pressable>;
         }
         const item = entry.row, todo = hasTodo(item.markers);
+        const sideRunning = item.sides.filter(side => side.running).length, sideUnread = item.sides.filter(side => side.completedUnread).length;
         const source = multiple ? `${item.channelName} · ${item.connectionName}` : item.channelName;
         return <Pressable accessibilityRole="button" onPress={() => navigation.threadOn(item.slot, item.id)}
           {...menu.rowProps({ slot: item.slot, client: clientOf(item), id: item.id, title: item.title })}
-          accessibilityLabel={[item.title, source, item.external ? externalMark({ source: item.external, account: '', chat_id: '', chat_kind: 'dm', auto_reply: item.externalAuto }, Date.now() / 1000).label : undefined, item.running ? 'Running' : undefined, item.completedUnread ? 'Completed, unread' : undefined, todo ? 'Todo' : undefined].filter(Boolean).join(', ')}
+          accessibilityLabel={[item.title, source, item.external ? externalMark({ source: item.external, account: '', chat_id: '', chat_kind: 'dm', auto_reply: item.externalAuto }, Date.now() / 1000).label : undefined, item.running ? 'Running' : undefined, item.completedUnread ? 'Completed, unread' : undefined,
+            sideRunning ? sideCount(sideRunning, 'running') : undefined, sideUnread ? sideCount(sideUnread, 'with unread results') : undefined, todo ? 'Todo' : undefined].filter(Boolean).join(', ')}
           style={({ pressed }) => [s.card, pressed && s.pressed]}>
           <Text numberOfLines={2} style={s.heading}>{item.title}</Text>
           <View style={s.meta}>
             {!!item.external && <ExternalMark auto={item.externalAuto} />}
             <Text numberOfLines={1} style={s.source}>{source}</Text>
-            <MessageTime seconds={item.lastMessageAt} />
-            {item.running && <View style={s.running}><View style={s.runningDot} /><Text style={s.runningText}>Running</Text></View>}
-            {item.completedUnread && <View style={s.unreadDot} />}
+            <MessageTime seconds={item.activeAt} />
+            {item.running && <View style={s.running}><RunningMark /><Text style={s.runningText}>Running</Text></View>}
+            {item.completedUnread && <UnreadDot />}
             {todo && <TodoFlag />}
           </View>
+          {/* Side chats (docs/side-chat.md) that are running or unread: a tap opens the side chat. */}
+          {item.sides.slice(0, SIDE_LINES).map(side => <Pressable key={side.id} accessibilityRole="button" hitSlop={4} onPress={() => navigation.threadOn(item.slot, side.id)}
+            accessibilityLabel={['Side chat', side.title, side.running ? 'Running' : undefined, side.completedUnread ? 'Completed, unread' : undefined].filter(Boolean).join(', ')}
+            style={({ pressed }) => [s.side, pressed && s.sidePressed]}>
+            <SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'forum' }} size={12} tintColor="#697b90" weight="regular" fallback={null} />
+            <Text numberOfLines={1} style={s.sideTitle}>{side.title}</Text>
+            {side.running && <View style={s.running}><RunningMark /><Text style={s.runningText}>Running</Text></View>}
+            {side.completedUnread && <UnreadDot />}
+          </Pressable>)}
+          {item.sides.length > SIDE_LINES && <Text style={s.sideMore}>{`${item.sides.length - SIDE_LINES} more side chat${item.sides.length - SIDE_LINES === 1 ? '' : 's'}`}</Text>}
         </Pressable>;
       }}
       ListEmptyComponent={loading || files.state === 'loading' || messages.state === 'loading' || messages.none ? undefined : <Text style={s.empty}>{searching ? (fileSources.length ? 'No matching conversations or files' : 'No matching conversations') : 'Conversations you take part in during the last 72 hours appear here.'}</Text>}
@@ -239,8 +255,9 @@ const s = StyleSheet.create({
   fileTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 }, caption: { fontSize: 14, color: '#42566f', marginTop: 4 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   source: { flexShrink: 1, fontSize: 13, color: '#607187' },
-  running: { flexDirection: 'row', alignItems: 'center', gap: 4 }, runningDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#238636' },
-  runningText: { color: '#237a35', fontSize: 12, fontWeight: '600' }, unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#4DA3FF' },
+  running: { flexDirection: 'row', alignItems: 'center', gap: 4 }, runningText: { color: '#237a35', fontSize: 12, fontWeight: '600' },
+  side: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, paddingVertical: 2, borderRadius: 6 }, sidePressed: { backgroundColor: '#eef3fa' },
+  sideTitle: { flexShrink: 1, fontSize: 14, color: '#42566f' }, sideMore: { marginTop: 4, marginLeft: 18, fontSize: 13, color: '#607187' },
   error: { color: '#9d1b32', backgroundColor: '#fff0f2', padding: 10 },
   empty: { color: '#65758b', textAlign: 'center', padding: 24 },
 });
