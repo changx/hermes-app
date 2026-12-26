@@ -45,7 +45,8 @@ if (notaryProfile && !identity) {
 // app and each helper (JIT; camera and microphone for pages in the built-in browser).
 const signing = identity
   ? {
-      osxSign: { identity, keychain, preAutoEntitlements: false, ...(timestamp ? { timestamp } : {}) },
+      // osx-sign 2.7 reads `timestamp` only from the per-file options; the other per-file options keep their defaults.
+      osxSign: { identity, keychain, preAutoEntitlements: false, ...(timestamp ? { optionsForFile: () => ({ timestamp }) } : {}) },
       ...(notaryProfile ? { osxNotarize: { keychainProfile: notaryProfile, keychain } } : {}),
     }
   : {};
