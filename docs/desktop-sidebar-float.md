@@ -64,6 +64,16 @@ Jamie 反馈：边缘不好定位，鼠标过去后展开不灵敏。v0.1.167 �
 - 真实 Electron（Linux/Xvfb，`HERMES_TEST_ELECTRON=1`）：`tests/sidebar-float-native.test.mjs` 用 xdotool 移动真实鼠标。检查：sidebar 固定时边缘不触发；收起后边缘触发浮层；浮层是最上层 View；屏幕像素显示浮层颜色而不是 Session 页面颜色；点击浮层中的 Session B 在新 tab 中打开它，浮层仍是最上层 View，屏幕像素仍显示浮层；鼠标离开后收回；Keep sidebar open 恢复固定；Rename 对话框在主窗口打开；Session 页面不能发送浮层命令；服务器不回应时输入框仍可输入。
 - 未验证：macOS 真机上的视觉、触控板和多显示器行为。Xvfb 没有窗口管理器，窗口焦点事件与 macOS 不同。
 
+### 发布：新 tab 不再盖住浮层（2026-12-26，Jamie「合并发布」）
+
+- 问题：浮层显示时在浮层中打开 Session，新 tab 的 View 加到最上层，盖住浮层，只露出 tab bar。browser 面板有同样的问题。
+- 修复提交 `eb77d27`（`src/main/view-stack.ts`），快进合入 `main`。发布提交和 tag `v0.1.175`（`394b1c5`）。
+- `v0.1.173`、`v0.1.174` 已推送 tag，但没有发布：Mac mini 上 codesign 无法取得 Apple 时间戳（`timestamp.apple.com` 经 Surge TUN 的 IPv6 失败，IPv4 正常）。`8378d46` 增加可选的 `HERMES_MAC_SIGN_TIMESTAMP`，`v0.1.175` 改为经 `optionsForFile` 传入。详见 [desktop-signing.md](desktop-signing.md)。
+- 候选检查：`tsc` 通过；桌面单元测试 393 项，0 失败；真实 Electron（Xvfb）浮层、browser 侧栏、browser 窗口、browser control 4 项通过。新增的浮层检查在未修复的代码上失败，修复后通过。
+- Mac mini 构建（`HERMES_MAC_SIGN_TIMESTAMP=http://17.157.80.35/ts01`）：测试 393 项（313 通过，0 失败，80 跳过），audit 0；notarytool `Accepted`，staple 通过，`valid on disk`，`source=Notarized Developer ID`。Release 有 DMG（147,137,305 字节）和 `.sha256`。更新 feed：`0.1.172` → 200（Hermes 0.1.175，zip sha256 `3493e238…`，134,314,014 字节），`0.1.175` → 204。
+- 只改桌面应用：不重启 Expo、不安装插件、不重启 Gateway。回滚：发布更高版本（客户端不降级）。
+- 待验收：Mac 上浮层显示时打开新 tab，浮层仍在新页面上面。
+
 ### 发布（2026-12-18，Jamie 授权：「合并发布」）
 
 - `main` 快进到 `20905fd`，版本提交 `658ad14`，标签 `v0.1.167`。Mac mini 构建：Developer ID 签名、公证、staple，`spctl` 为 `source=Notarized Developer ID`。
