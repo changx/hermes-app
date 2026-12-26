@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 // Floating sidebar (docs/desktop-sidebar-float.md): main-process view, edge watcher and wiring.
 const compiled = await build({ stdin: { resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
   export * from './src/main/sidebar-float';
+  export { addPageView } from './src/main/view-stack';
   export { DesktopTabManager } from './src/main/tab-manager';
   export { watchSidebarEdge, EDGE_WIDTH } from './src/renderer/sidebar-edge';
 ` }, bundle: true, format: 'cjs', platform: 'node', external: ['electron'], write: false });
@@ -22,11 +23,11 @@ class Contents extends EventEmitter {
 class View { webContents = new Contents(); constructor(options) { this.options = options; } setVisible(v) { this.visible = v; } setBounds(v) { this.bounds = v; } setBackgroundColor(v) { this.background = v; } }
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(name => name === 'electron' ? { WebContentsView: View } : require(name), mod, mod.exports);
-const { SidebarFloat, pointerOverFloat, pointerAtEdge, sidebarFloatState, sidebarCommand, FLOAT_SHADOW, FLOAT_POLL_MS, FLOAT_LEAVE_TICKS, EDGE_INSIDE, EDGE_OUTSIDE, EDGE_DWELL_MS, EDGE_POLL_MS, EDGE_SETTLE_MS, DesktopTabManager, watchSidebarEdge, EDGE_WIDTH } = mod.exports;
+const { SidebarFloat, pointerOverFloat, pointerAtEdge, sidebarFloatState, sidebarCommand, FLOAT_SHADOW, FLOAT_POLL_MS, FLOAT_LEAVE_TICKS, EDGE_INSIDE, EDGE_OUTSIDE, EDGE_DWELL_MS, EDGE_POLL_MS, EDGE_SETTLE_MS, DesktopTabManager, watchSidebarEdge, EDGE_WIDTH, addPageView } = mod.exports;
 
 function windowFixture() {
   const children = [];
-  return { children, webContents: new Contents(), contentView: { addChildView(v) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); children.push(v); }, removeChildView(v) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); } },
+  return { children, webContents: new Contents(), contentView: { children, addChildView(v, i) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); if (i === undefined) children.push(v); else children.splice(i, 0, v); }, removeChildView(v) { const at = children.indexOf(v); if (at >= 0) children.splice(at, 1); } },
     title: 'Hermes', getTitle() { return this.title; }, setTitle(value) { this.title = value; }, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, getContentSize: () => [1200, 800], getContentBounds: () => ({ x: 100, y: 50, width: 1200, height: 800 }) };
 }
 /** Advances mocked time one pointer check at a time (one large tick reports its end time to every callback). */
@@ -37,6 +38,20 @@ function floatFixture() {
     pointer: () => pointer, restoreFocus: () => events.focus++, hidden: () => events.hidden++ });
   return { float, window, events, pointer };
 }
+
+test('a page view added while the sidebar floats goes below it; without the float it goes on top', () => {
+  const f = floatFixture(), first = new View(), second = new View();
+  addPageView(f.window, first); assert.deepEqual(f.window.children, [first], 'no float: on top');
+  f.float.configure({ enabled: true, width: 280 });
+  const view = f.window.children.at(-1);
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  try {
+    f.float.edge(); step(EDGE_DWELL_MS); assert.equal(f.float.visible, true);
+    // A new tab or browser pane opens while the sidebar floats.
+    addPageView(f.window, second);
+    assert.deepEqual(f.window.children, [first, second, view], 'the new page is below the floating sidebar');
+  } finally { f.float.dispose(); mock.timers.reset(); }
+});
 
 test('the float covers the sidebar width, inside the window content', () => {
   const content = { x: 100, y: 50, width: 1200, height: 800 };

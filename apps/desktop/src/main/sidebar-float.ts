@@ -2,6 +2,7 @@ import { WebContentsView, type BrowserWindow, type Rectangle, type WebContents }
 import { join } from 'node:path';
 import type { DesktopSnapshot, SidebarCommand, SidebarFloatState } from '../shared/desktop-api';
 import { snapshotDelta } from '../shared/snapshot-delta';
+import { markOverlay } from './view-stack';
 
 /**
  * Floating sidebar (docs/desktop-sidebar-float.md). With the sidebar collapsed, the pointer at the window's
@@ -187,7 +188,7 @@ export class SidebarFloat {
       webSecurity: true, webviewTag: false, allowRunningInsecureContent: false } });
     // Transparent: the strip right of the sidebar shows its shadow over the Session page.
     view.setBackgroundColor('#00000000');
-    this.view = view;
+    this.view = view; markOverlay(view);
     this.host.window.contentView.addChildView(view); view.setVisible(false);
     this.host.secure(view.webContents);
     this.host.shortcuts(view.webContents);

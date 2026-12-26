@@ -19,7 +19,7 @@ const { DesktopTabManager } = mod.exports;
 function fixture() {
   const views = [], closed = [], snapshot = { revision: 1, phase: 'connected', connectionKey: 'identity', channels: [{ id:'p', name:'Project' }],
     threads: ['a','b'].map(id=>({id, channelId:'p', title:id, running:false})), messages: [], interactions: [], canLoadOlder: false };
-  const window = { webContents: new Contents(), contentView: { addChildView(v){views.push(v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
+  const window = { webContents: new Contents(), contentView: { children: views, addChildView(v,i){const at=views.indexOf(v);if(at>=0)views.splice(at,1);if(i===undefined)views.push(v);else views.splice(i,0,v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
   const service = { snapshot(id){return {...snapshot, selectedThreadId:id ?? snapshot.selectedThreadId, messages:id ? [{id:`${id}-message`,role:'assistant',text:id,toolCalls:[],attachments:[]}] : []};},
     selectThread(id){snapshot.selectedThreadId=id; manager.sync(snapshot); return Promise.resolve();}, deactivateThread(){snapshot.selectedThreadId=undefined;manager.sync(snapshot);},
     closeSessionPage(id){closed.push(id);manager.sync(snapshot);},
@@ -37,7 +37,7 @@ function groupFixture() {
     channels: [{ id:'pw', name:'Work project', connectionKey:'w' }, { id:'ph', name:'Home project', connectionKey:'h' }],
     threads: [{ id:'a', channelId:'pw', title:'a', running:false }, { id:'b', channelId:'ph', title:'b', running:false }],
     connections: [{ id:'cw', name:'Work', server:'', state:'online', connectionKey:'w', groupId:'gw' }, { id:'ch', name:'Home', server:'', state:'online', connectionKey:'h', groupId:'gh' }] };
-  const window = { webContents: new Contents(), contentView: { addChildView(v){views.push(v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
+  const window = { webContents: new Contents(), contentView: { children: views, addChildView(v,i){const at=views.indexOf(v);if(at>=0)views.splice(at,1);if(i===undefined)views.push(v);else views.splice(i,0,v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
   const selected = [];
   const service = { snapshot(id){return {...snapshot, selectedThreadId:id ?? snapshot.selectedThreadId, connectionKey: id ? keyOf(id) : snapshot.connectionKey};},
     selectThread(id){selected.push(id);snapshot.selectedThreadId=id;snapshot.connectionKey=keyOf(id);manager.sync(snapshot);return Promise.resolve();},
@@ -225,7 +225,7 @@ function sideFixture() {
   const snapshot = { revision: 1, phase: 'connected', connectionKey: 'identity', channels: [{ id:'p', name:'Project' }], messages: [], interactions: [], canLoadOlder: false,
     threads: [{id:'a',channelId:'p',title:'a',running:false},{id:'b',channelId:'p',title:'b',running:false},
       {id:'s1',channelId:'p',title:'Side: one',running:false,sideOf:{threadId:'a',anchorRefSeq:4}},{id:'s2',channelId:'p',title:'Side: two',running:false,sideOf:{threadId:'a',anchorRefSeq:6}}] };
-  const window = { webContents: new Contents(), contentView: { addChildView(v){views.push(v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
+  const window = { webContents: new Contents(), contentView: { children: views, addChildView(v,i){const at=views.indexOf(v);if(at>=0)views.splice(at,1);if(i===undefined)views.push(v);else views.splice(i,0,v);}, removeChildView(v){views.splice(views.indexOf(v),1);} }, isDestroyed:()=>false, getContentSize:()=>[1280,820], title:'Hermes', getTitle(){return this.title;}, setTitle(value){this.title=value;} };
   const browser = { mode: 'sidebar', states: {}, state(id){return this.states[id];}, layout(active, visible){this.last={active,visible};}, remove(id){delete this.states[id];} };
   const service = { snapshot(id){return {...snapshot, selectedThreadId:id ?? snapshot.selectedThreadId, messages:id ? [{id:`${id}-message`,role:'assistant',text:id,toolCalls:[],attachments:[]}] : []};},
     selectThread(id, activate = true){ if (!activate) { opened.push(id); return Promise.resolve(); } snapshot.selectedThreadId=id; manager.sync(snapshot); return Promise.resolve(); },

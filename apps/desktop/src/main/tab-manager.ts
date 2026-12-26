@@ -6,6 +6,7 @@ import { snapshotDelta } from '../shared/snapshot-delta';
 import { windowTitle } from './window-title';
 import type { DesktopConnections } from './connections';
 import type { DesktopBrowserSidebar } from './browser-sidebar';
+import { addPageView } from './view-stack';
 
 export type TabMenuAction = 'close' | 'close-right' | 'close-others';
 type Tab = { id: string; view: WebContentsView; connectionKey?: string; threadId?: string; initialChannelId?: string;
@@ -126,7 +127,8 @@ export class DesktopTabManager {
     const connectionKey = automationId ? this.service.connectionForAutomation(automationId) : threadId ? this.service.snapshot(threadId, false).connectionKey : this.service.connectionForChannel(initialChannelId);
     const tab: Tab = { id: randomUUID(), view, kind, threadId, initialChannelId, automationId, connectionKey, busy: false, ...(parentId ? { parentId } : {}) };
     if (parentId) this.panels.set(tab.id, tab as Panel); else this.tabs.set(tab.id, tab);
-    this.window.contentView.addChildView(view); view.setVisible(false);
+    // Below the floating sidebar: a tab opened while it floats does not cover it.
+    addPageView(this.window, view); view.setVisible(false);
     this.secure(view.webContents);
     this.shortcuts(view.webContents);
     view.webContents.on('did-finish-load', () => { tab.baseline = undefined; this.publish(); if (tab.id === this.activeTabId) this.focusActive(); else if (parentId && this.frontPanel()?.id === tab.id) view.webContents.focus(); });

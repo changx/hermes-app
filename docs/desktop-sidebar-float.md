@@ -28,6 +28,7 @@ Session 页面是原生 `WebContentsView`，盖在主窗口 HTML 上面，主窗
   - 主窗口页面通过 `desktop:sidebar-float` 报告 sidebar 是否收起和宽度。收起时预先加载浮层页面（隐藏），第一次显示不需要等待加载。
   - `desktop:sidebar-edge` 请求显示浮层。只接受主窗口页面，或从窗口左边缘开始的当前 Session 页面（`DesktopTabManager.atLeftEdge`）；右侧 side chat 面板不能请求。
   - 显示时先发送最新完整快照，再把 View 重新加到最上层并显示。View 宽度为 sidebar 宽度加 16px 透明阴影区。
+  - 浮层显示期间新开的页面（Session tab、browser 面板）不能盖住浮层。`src/main/view-stack.ts`：浮层 View 标记为 overlay；`addPageView` 把 tab 和 browser 面板的 View 插入到浮层下面（Electron `addChildView(view, index)`）。没有浮层时加到最上层。
   - 显示期间每 80 ms 读取一次鼠标位置（`screen.getCursorScreenPoint`）。鼠标连续 3 次在浮层外（不含阴影区）时收回。只在浮层显示时读取；隐藏时没有定时器，也不接收快照。
   - 收回时如果浮层有键盘焦点，焦点回到当前 Session 页面。Session 悬停卡片同时关闭。
 - `src/main/tab-manager.ts`：浮层页面按主窗口页面对待（`isShellPage`），使用主窗口快照，可调用主窗口的 IPC（`isShell`）。其他页面不能使用 `desktop:sidebar-command`。
@@ -59,8 +60,8 @@ Jamie 反馈：边缘不好定位，鼠标过去后展开不灵敏。v0.1.167 �
 
 ## 验证
 
-- 单元测试：`tests/sidebar-float.test.mjs`（位置计算、请求校验、显示/收回、菜单保持、焦点归还、边缘检测、tab manager 接线），`tests/sender-label.test.mjs`（`sendMessage` 在网络发送未完成时返回；发送期间输入框可编辑；未保存的消息回到输入框）。
-- 真实 Electron（Linux/Xvfb，`HERMES_TEST_ELECTRON=1`）：`tests/sidebar-float-native.test.mjs` 用 xdotool 移动真实鼠标。检查：sidebar 固定时边缘不触发；收起后边缘触发浮层；浮层是最上层 View；屏幕像素显示浮层颜色而不是 Session 页面颜色；点击浮层中的 Session B 打开它；鼠标离开后收回；Keep sidebar open 恢复固定；Rename 对话框在主窗口打开；Session 页面不能发送浮层命令；服务器不回应时输入框仍可输入。
+- 单元测试：`tests/sidebar-float.test.mjs`（位置计算、请求校验、显示/收回、菜单保持、焦点归还、边缘检测、tab manager 接线、新页面插入到浮层下面），`tests/sender-label.test.mjs`（`sendMessage` 在网络发送未完成时返回；发送期间输入框可编辑；未保存的消息回到输入框）。
+- 真实 Electron（Linux/Xvfb，`HERMES_TEST_ELECTRON=1`）：`tests/sidebar-float-native.test.mjs` 用 xdotool 移动真实鼠标。检查：sidebar 固定时边缘不触发；收起后边缘触发浮层；浮层是最上层 View；屏幕像素显示浮层颜色而不是 Session 页面颜色；点击浮层中的 Session B 在新 tab 中打开它，浮层仍是最上层 View，屏幕像素仍显示浮层；鼠标离开后收回；Keep sidebar open 恢复固定；Rename 对话框在主窗口打开；Session 页面不能发送浮层命令；服务器不回应时输入框仍可输入。
 - 未验证：macOS 真机上的视觉、触控板和多显示器行为。Xvfb 没有窗口管理器，窗口焦点事件与 macOS 不同。
 
 ### 发布（2026-12-18，Jamie 授权：「合并发布」）

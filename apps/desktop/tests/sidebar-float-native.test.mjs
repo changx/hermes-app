@@ -77,6 +77,13 @@ const screenPixel=(x,y)=>execFileSync('import',['-window','root','-crop','1x1+'+
  const row=await evaluate(fc,'(()=>{const r=[...document.querySelectorAll(".floating-sidebar .tree-thread")].find(e=>e.textContent.includes("Session B")).getBoundingClientRect();return {x:r.x+20,y:r.y+r.height/2};})()');
  pointer(content().x+row.x,content().y+row.y);await pause(100);click();
  await until(()=>manager.tabs.get(manager.activeTabId)?.threadId===b,'a click in the floating sidebar opens Session B');
+ // Session B opened in a new tab while the sidebar floats: its page goes below the floating sidebar.
+ const bTab=manager.tabs.get(manager.activeTabId);
+ assert.equal(float.visible,true,'the sidebar still floats after the click');
+ assert.equal(window.contentView.children.at(-1).webContents,float.contents,'the floating sidebar stays the top view over the new tab');
+ assert.ok(window.contentView.children.indexOf(bTab.view)<window.contentView.children.length-1,'the new tab is below the floating sidebar');
+ await until(()=>evaluate(bTab.view.webContents,'!!document.querySelector(".message-list")'),'session B');
+ await until(()=>screenPixel(content().x+probe.x,content().y+probe.y)===floatPixel,'the screen still shows the sidebar over the new tab');
  // Leaving hides it; the screen shows the Session page again.
  pointer(content().x+width+200,content().y+400);
  await until(()=>!float.visible,'leaving the sidebar hides it');

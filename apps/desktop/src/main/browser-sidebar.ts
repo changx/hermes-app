@@ -7,6 +7,7 @@ import { snapshotDelta } from '../shared/snapshot-delta';
 import { browserUrl, chromeUserAgent, GALLERY_PATH, galleryItemPath, galleryPage, pdfExtension, pdfViewerResource, PREVIEW_ASSET_PATH, previewAssetType, previewResponse, unavailableResponse, type GalleryEntry, type PreviewDocument } from '../shared/browser-policy';
 import { isSystemBrowserUrl, opensInSystemBrowser } from './security';
 import { MediaFile } from './media-file';
+import { addPageView } from './view-stack';
 import { httpAuthChallenge, httpAuthKey, type HttpAuthChallenge, type HttpCredentials } from './http-auth-window';
 
 // The app's own preview files (Markdown renderer, KaTeX, styles) next to the main bundle.
@@ -241,7 +242,7 @@ export class DesktopBrowserSidebar {
     const win = pane.window; pane.window = undefined; pane.slot = undefined; pane.windowBaseline = undefined;
     if (!win || win.isDestroyed()) return;
     win.contentView.removeChildView(pane.view);
-    if (keep && !this.window.isDestroyed()) { this.window.contentView.addChildView(pane.view); pane.view.setVisible(false); }
+    if (keep && !this.window.isDestroyed()) { addPageView(this.window, pane.view); pane.view.setVisible(false); }
     win.destroy();
   }
   private windowShortcut(pane: Pane, event: Electron.Event, input: Electron.Input): void {
@@ -402,7 +403,7 @@ export class DesktopBrowserSidebar {
     const partition = this.options.partitionFor?.(id) ?? browserPartition(undefined, undefined), shared = this.sessionFor(partition);
     const view = new WebContentsView({ webPreferences: { session: shared.session, ...(this.options.preload ? { preload: this.options.preload } : {}), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false } });
     const pane: Pane = { id, view, partition, state: { open: true, url: '', title: 'Browser', loading: false, canGoBack: false, canGoForward: false }, generation: 0, previewRequest: 0, ledger: new InputLedger(), resume: new Set(), requests: new Map(), windowRevision: 0 };
-    this.panes.set(id, pane); shared.panes.add(pane); this.window.contentView.addChildView(view); view.setVisible(false);
+    this.panes.set(id, pane); shared.panes.add(pane); addPageView(this.window, view); view.setVisible(false);
     const contents = view.webContents;
     byContents.set(contents.id, { owner: this, pane });
     // In a separate window, workspace shortcuts (Cmd+W closes a tab, Ctrl+Tab, ...) do not apply.
