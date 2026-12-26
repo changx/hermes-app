@@ -49,7 +49,7 @@ rm -f "$dmg"
 /usr/bin/hdiutil create -quiet -volname Hermes -srcfolder "$work/root" -fs HFS+ -format UDZO -ov "$dmg"
 
 # 2. Sign the image with the same Developer ID identity.
-/usr/bin/codesign --sign "$HERMES_MAC_SIGN_IDENTITY" --keychain "$HERMES_MAC_SIGN_KEYCHAIN" --timestamp "$dmg"
+/usr/bin/codesign --sign "$HERMES_MAC_SIGN_IDENTITY" --keychain "$HERMES_MAC_SIGN_KEYCHAIN" "--timestamp${HERMES_MAC_SIGN_TIMESTAMP:+=$HERMES_MAC_SIGN_TIMESTAMP}" "$dmg"
 
 # 3. Notarize and staple. notarytool exits 0 for a rejected submission, so read the status.
 result="$(/usr/bin/xcrun notarytool submit "$dmg" --keychain-profile "$HERMES_MAC_NOTARY_PROFILE" \

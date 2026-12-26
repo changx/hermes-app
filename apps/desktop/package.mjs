@@ -36,6 +36,8 @@ await writeFile(
 const identity = process.env.HERMES_MAC_SIGN_IDENTITY;
 const keychain = process.env.HERMES_MAC_SIGN_KEYCHAIN || undefined;
 const notaryProfile = process.env.HERMES_MAC_NOTARY_PROFILE;
+// Optional timestamp server URL for codesign (docs/desktop-signing.md); default: Apple's server.
+const timestamp = process.env.HERMES_MAC_SIGN_TIMESTAMP || undefined;
 if (notaryProfile && !identity) {
   throw new Error("HERMES_MAC_NOTARY_PROFILE needs HERMES_MAC_SIGN_IDENTITY");
 }
@@ -43,7 +45,7 @@ if (notaryProfile && !identity) {
 // app and each helper (JIT; camera and microphone for pages in the built-in browser).
 const signing = identity
   ? {
-      osxSign: { identity, keychain, preAutoEntitlements: false },
+      osxSign: { identity, keychain, preAutoEntitlements: false, ...(timestamp ? { timestamp } : {}) },
       ...(notaryProfile ? { osxNotarize: { keychainProfile: notaryProfile, keychain } } : {}),
     }
   : {};

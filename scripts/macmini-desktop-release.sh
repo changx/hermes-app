@@ -4,6 +4,7 @@
 # apps (docs/desktop-auto-update.md).
 #
 # Usage: scripts/macmini-desktop-release.sh vX.Y.Z [--no-publish | --publish-built]
+# Optional: HERMES_MAC_SIGN_TIMESTAMP=<timestamp server URL> for codesign (docs/desktop-signing.md).
 #
 # --no-publish     build and copy the package to tmp/release/<tag>/ only.
 # --publish-built  skip the build; publish the package already in tmp/release/<tag>/
@@ -66,7 +67,7 @@ echo "Building $tag ($sha) on $host in ~/$remote_dir"
 
 ssh "$host" "rm -rf ~/$remote_dir && mkdir -p ~/$remote_dir"
 git archive --format=tar "$sha" | ssh "$host" "tar -x -C ~/$remote_dir"
-ssh "$host" bash -s -- "$remote_dir" "$node_version" "$archive" "$update_zip" <<'REMOTE'
+ssh "$host" bash -s -- "$remote_dir" "$node_version" "$archive" "$update_zip" "${HERMES_MAC_SIGN_TIMESTAMP:-}" <<'REMOTE'
 set -euo pipefail
 cd ~/"$1"
 export PATH="$HOME/.local/node-$2/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -81,6 +82,8 @@ npm audit
 export HERMES_MAC_SIGN_IDENTITY="Developer ID Application: Nan Zhang (4R5932XFRV)"
 export HERMES_MAC_SIGN_KEYCHAIN="$HOME/Library/Keychains/hermes-signing.keychain-db"
 export HERMES_MAC_NOTARY_PROFILE=hermes-notary
+# Optional timestamp server URL (HERMES_MAC_SIGN_TIMESTAMP on this host), e.g. when Apple's server fails over IPv6.
+if [[ -n "${5:-}" ]]; then export HERMES_MAC_SIGN_TIMESTAMP="$5"; fi
 security unlock-keychain -p "$(cat "$HOME/.hermes-signing/keychain-password")" "$HERMES_MAC_SIGN_KEYCHAIN"
 # stapler talks to Apple's CloudKit ticket service, which sometimes drops the connection from the
 # Mac mini (NSURLErrorDomain -1005, "Error 68"). Retry only that error, as scripts/macos-dmg.sh does.
