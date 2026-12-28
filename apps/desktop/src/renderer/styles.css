@@ -483,7 +483,8 @@ dialog.labels-editor::backdrop { background: #0005; }
 .desktop-tab-title { flex: 1; min-width: 6em; overflow: hidden; text-overflow: ellipsis; }
 .desktop-tab-statuses { display: flex; align-items: center; gap: 4px; flex: none; }
 .desktop-tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.desktop-tab-dot-running { background: #16a34a; }
+/* Running is a hollow green ring, so it differs from the solid draft and unread dots by shape, not only by color. */
+.desktop-tab-dot-running { background: transparent; border: 1.5px solid #16a34a; }
 .desktop-tab-dot-draft { background: #dc2626; }
 .desktop-tab-dot-unread { background: #4DA3FF; }
 .desktop-tab-close { opacity: 0; }

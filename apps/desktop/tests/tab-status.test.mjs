@@ -73,8 +73,9 @@ test('Chromium: session tab dots coexist, update and stay visible with narrow lo
           ensure('7px '+width+' '+size,box.width===7&&box.height===7);
           ensure('contained '+width+' '+size,box.left>=button.left&&box.right<=button.right&&box.top>=button.top&&box.bottom<=button.bottom);
           ensure('no overlap '+width+' '+size,text.right<=box.left);
-          const color=getComputedStyle(dot).backgroundColor;
-          ensure('color '+dot.className,color===(dot.classList.contains('desktop-tab-dot-running')?'rgb(22, 163, 74)':dot.classList.contains('desktop-tab-dot-draft')?'rgb(220, 38, 38)':'rgb(77, 163, 255)'));
+          const style=getComputedStyle(dot);
+          if(dot.classList.contains('desktop-tab-dot-running')) ensure('hollow green ring '+dot.className,style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderTopStyle==='solid'&&style.borderTopColor==='rgb(22, 163, 74)'&&parseFloat(style.borderTopWidth)>=1);
+          else ensure('color '+dot.className,style.backgroundColor===(dot.classList.contains('desktop-tab-dot-draft')?'rgb(220, 38, 38)':'rgb(77, 163, 255)'));
         }
       }
       document.getElementById('root').style.width='720px';
@@ -110,7 +111,7 @@ test('Chromium: session tab dots coexist, update and stay visible with narrow lo
   const folder = await mkdtemp(join(tmpdir(), 'tab-status-'));
   try {
     const file = join(folder, 'check.html');
-    await writeFile(file, `<!doctype html><style>${css}</style><div id="root"></div><pre id="results"></pre><script>${bundle.outputFiles[0].text}</script>`);
+    await writeFile(file, `<!doctype html><meta charset="utf-8"><style>${css}</style><div id="root"></div><pre id="results"></pre><script>${bundle.outputFiles[0].text}</script>`);
     const dom = execFileSync(process.env.HERMES_TEST_CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=1000', '--window-size=2000,1000', '--dump-dom', `--user-data-dir=${join(folder, 'profile')}`, pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000, maxBuffer: 5_000_000, stdio: ['ignore', 'pipe', 'pipe'] });
     const result = JSON.parse(/<pre id="results">(.*?)<\/pre>/.exec(dom)?.[1] ?? 'null');
     assert.equal(result?.ok, true, result?.error ?? 'Missing browser results');
