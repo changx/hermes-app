@@ -182,3 +182,13 @@ Requested by Jamie: when the desktop app comes back to the front and the visible
 - Session page (`shell.tsx`): on the signal, the composer takes focus without scrolling the timeline. A dialog open on the page (Edit labels) keeps its focus. If the composer is disabled during a send, focus returns to it when the send ends.
 - This also applies when the user last clicked the sidebar or the browser pane before switching to another app.
 - Tests: `tests/native-tabs.test.mjs` (which tab is focused and signaled), `tests/window-focus-composer.test.mjs` (Chromium, production Session page: focus from a button and from no focus, reading position unchanged, open dialog kept, hidden tab ignored). Mac acceptance is pending; the macOS window activation itself is not tested on Linux.
+
+## Running ring on tabs
+
+Jamie (2026-12-27): the desktop tab Running status also uses a hollow green ring, the same as the phone.
+
+- Session tabs and side chat tabs: Running is a hollow green ring (7px, 1.5px `#16a34a` border, no fill). Draft (red) and Completed, unread (blue) stay solid dots. The marks differ by shape, not only by color. CSS: `.desktop-tab-dot-running` in `src/renderer/styles.css`.
+- Test: `tests/tab-status.test.mjs` (Chromium) checks the transparent fill and the solid green border. It fails on the old CSS. The test page now declares UTF-8; without it, headless Chrome on the host decoded the page with the locale encoding and the test failed before this change.
+- Release (Jamie「合并发布」): fix `a181969`, fast-forward into `main`; release commit and tag `v0.1.176` (`327c414`). Mac mini build (`HERMES_MAC_SIGN_TIMESTAMP=http://17.157.80.35/ts01`): tests 393 (313 pass, 0 fail, 80 skipped), audit 0; notarytool `Accepted`, staple passed, `valid on disk`, `source=Notarized Developer ID`. Release has the DMG (147,133,017 bytes) and `.sha256`. Update feed: `0.1.175` → 200 (Hermes 0.1.176, 134,313,992 bytes), `0.1.176` → 204.
+- Desktop app only: no Expo restart, no plugin install, no Gateway restart. Rollback: release a higher version (the client does not downgrade).
+- Pending acceptance: on the Mac, a running tab shows the hollow green ring.
