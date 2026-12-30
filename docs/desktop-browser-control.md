@@ -183,3 +183,10 @@ Agent（Gateway 进程，hermes-app-dev profile）
 - 验证：`tests/http-auth.test.mjs` 在真实 Electron/Xvfb 中通过：取消显示 401 页面、密码错误后再问、真实键盘输入后登录、同一 realm 复用凭据、Esc 取消。整套桌面测试中另有 8 个 Chromium 渲染层测试在本机 Chrome 149 下失败；`main` 基线（`8e0aaca`）同样失败，与本改动无关。Mac mini 上的 `desktop:check` 通过。
 - 发布：Mac mini 构建，Developer ID 签名、公证并 staple。DMG 生成后 SSH 断开，更新 zip 和 SHA-256 用脚本中相同的命令补做并重新检查；文件用 `rsync --partial` 取回，再用 `--publish-built` 发布。GitHub Release `v0.1.147` 只有 DMG 和 `.sha256`；更新 feed 对 0.1.146 返回 200（0.1.147），对 0.1.147 返回 204。
 - 待验收：Jamie 的 Mac 上实际打开一个需要 Basic auth 的网站。
+
+## 16. 自签证书发布（v0.1.177，2026-12-29）
+
+- 提交 `318ae3d`（功能）、`6f12f7f`（版本号），tag `v0.1.177`。
+- 验证：`tests/browser-certificate.test.mjs` 在真实 Electron/Xvfb 中通过（自签证书、只有 IP 地址的 HTTPS 服务器）：Cancel 后网站收不到请求并显示证书提示，Open Anyway 后打开，同一证书不再询问，其他 host 的不受信任证书被拒绝。去掉改动后同一测试失败（`ERR_CERT_AUTHORITY_INVALID`）。相关浏览器测试 24 个通过。Mac mini 上 `desktop:check` 通过（313 通过、81 跳过、0 失败）。
+- 发布：发布脚本两次在打包签名阶段因 SSH 断开退出（255）。把脚本中的远程步骤原样用 `nohup` 在 Mac mini 上运行：Developer ID 签名、公证、staple、`spctl` 和 SHA-256 全部通过；文件用 `rsync --partial` 取回，再用 `--publish-built` 发布。GitHub Release `v0.1.177` 只有 DMG 和 `.sha256`；更新 feed 对 0.1.176 返回 200（0.1.177），对 0.1.177 返回 204。
+- 待验收：Jamie 的 Mac 上打开一个自签证书的设备管理页面（例如路由器）。
