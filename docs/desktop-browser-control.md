@@ -97,7 +97,7 @@ Agent（Gateway 进程，hermes-app-dev profile）
 ## 7. 桌面端执行
 
 - **不使用 CDP，也不使用 DOM 合成事件。** 点击、按键用 `sendInputEvent`，输入文字用 `insertText`，截图用 `capturePage`。
-- **页面读取**：浏览器专用 preload 运行在隔离 world，不向页面暴露任何对象。preload 读取 DOM，为可交互元素分配 ref，ref 保存在隔离 world 的 WeakMap 里，不写回 DOM。主进程通过 IPC 请求快照和元素坐标，并检查 IPC 发送方必须是对应的浏览器 pane。
+- **页面读取**：浏览器专用 preload 运行在隔离 world，不向页面暴露自己的任何对象（唯一的页面改动是下文 §8 的 Chrome 页面对象）。preload 读取 DOM，为可交互元素分配 ref，ref 保存在隔离 world 的 WeakMap 里，不写回 DOM。主进程通过 IPC 请求快照和元素坐标，并检查 IPC 发送方必须是对应的浏览器 pane。
 - **点击**：preload 把元素滚动到可见区域，返回元素中心坐标，并检查这个坐标上的元素是不是目标元素或它的子元素。主进程在这个坐标注入鼠标事件。
 - **节流**：Agent 正在操作的 pane 关闭后台节流。操作空闲 20 秒后恢复节流。
 - **后台尺寸**：浏览器侧栏没有打开时，Agent 操作的 pane 使用不可见的默认尺寸（1024×768），保证页面布局和截图有意义。
@@ -112,8 +112,10 @@ Agent（Gateway 进程，hermes-app-dev profile）
 - HTTP 认证（服务器返回 401，或代理返回 407）：在显示该页面的窗口上弹出“Sign in”表单（macOS 为 sheet），填写用户名和密码。和 Chrome 一样，不显示服务器给出的 realm 文字；`http:` 页面显示“连接不安全”提示。同一服务器和 realm 的多个请求共用一个表单。Cancel、Esc 或关闭表单时取消认证，页面显示服务器的 401 页面。密码错误时 Chromium 再次询问。接受的凭据由 Chromium 在本次运行期间按 partition 保存，App 不写入磁盘。表单页面（`src/auth/http-auth.*`，主进程 `src/main/http-auth-window.ts`）不加 preload，不用 IPC；主进程填入文字并读取结果。Agent 操作的页面遇到认证时也显示同一表单，由用户填写。
 - 不受信任的证书（自签证书，例如路由器等设备管理页面，常常只有 IP 地址、没有域名）：由用户决定，和 Chrome 的“继续前往”一致。主 frame 遇到证书错误时，在显示该页面的窗口上弹出警告（macOS 为 sheet）：“The certificate of <host> is not trusted.”，按钮为 Cancel（默认）和 Open Anyway。Open Anyway 后打开页面，并按 partition 记住“host + 证书指纹”，本次运行期间不再询问；证书变化时再次询问。同一 host 的子资源使用已接受的证书；其他 host 的不受信任证书直接拒绝，不询问。Cancel 不记住选择，页面显示“The site’s certificate is not trusted, so the page did not open. Reload to choose again.”。Agent 操作的页面遇到证书错误时也显示同一警告，由用户选择。实现：`browser-sidebar.ts` 的 `certificate-error`（pane 和弹出窗口），App 自己的页面仍然拒绝所有证书错误。
 - 登录状态：`persist:hermes-browser-<账户ID>-<ChannelID>`。不属于任何 Channel 的标签页使用 `persist:hermes-browser-<账户ID>-default`。关闭标签页不清除登录数据。
-- 硬边界：浏览器 session 和 App 页面分开；不开 Node，不开 webviewTag；IPC 只接受浏览器 pane 自己的消息；preload 不向页面暴露对象。
-- 发送和页面 JS 一致的 3 个 Client Hints 请求头。整体表现为标准 Chromium，不冒充 Google Chrome。
+- 硬边界：浏览器 session 和 App 页面分开；不开 Node，不开 webviewTag；IPC 只接受浏览器 pane 自己的消息；preload 不向页面暴露 App 的对象或接口。
+- 发送和页面 JS 一致的 3 个 Client Hints 请求头。UA、Client Hints 和 `navigator.userAgentData` 保持标准 Chromium（品牌不含 "Google Chrome"）。
+- Chrome 页面对象（Jamie 2026-12-29 确认，所有网站）：每个 tab 页面、页面打开的新 tab 和登录弹出窗口，在页面脚本运行前都有 Google Chrome 的 `chrome.app`、`chrome.csi` 和 `chrome.loadTimes`。原因：Google 登录检查这三个对象，Electron 没有它们时显示“This browser or app may not be secure”并拒绝登录。实现：`src/preload/chrome-page.ts`，由 `contextBridge.executeInMainWorld` 在页面脚本之前运行；页面主 frame 用 `browser-page` preload，登录弹出窗口用只含这一项的 `browser-popup` preload。这些对象不含数据，不连接 App。iframe 内不添加。
+  - 验证（本机 Linux/Xvfb，2026-12-29，测试邮箱为不存在的账户，只到账户查找这一步）：改动前在邮箱步骤后跳到 `/signin/rejected`；同一 IP 上的 Google Chrome 159 正常显示“Couldn’t find this account”；只改 UA、Client Hints 或品牌都仍被拒绝；三个对象只加其中一个仍被拒绝；三个都加上后与 Chrome 相同。未验证：真实账户的密码和两步验证，以及 macOS。
 
 ## 9. 接管和打断
 

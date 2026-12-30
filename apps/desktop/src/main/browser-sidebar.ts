@@ -189,6 +189,8 @@ export type BrowserSidebarOptions = {
   askCertificate?: (parent: BrowserWindow, host: string) => Promise<boolean>;
   downloadsDirectory?: () => string;
   preload?: string;
+  /** Preload of sign-in popups: Chrome's page objects only. */
+  popupPreload?: string;
 };
 
 export type BrowserTabAction = 'new' | 'select' | 'close' | 'next' | 'previous';
@@ -531,7 +533,7 @@ export class DesktopBrowserSidebar {
       if (opensInSystemBrowser(disposition)) { if (isSystemBrowserUrl(url)) void shell.openExternal(url); return { action: 'deny' }; }
       // Sign-in popups need a real window with an opener.
       if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { parent: this.host(group), width: 520, height: 720, autoHideMenuBar: true,
-        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false } } };
+        webPreferences: { ...(this.options.popupPreload ? { preload: this.options.popupPreload } : {}), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false } } };
       // A preview's own links, and any link when the browser has no room for a tab: this tab.
       if (!navigable(url) || !this.alive(page) || group.pages.length >= MAX_BROWSER_TABS) { void this.navigate(page, url); return { action: 'deny' }; }
       // New-tab links (target=_blank, window.open without features): a new tab next to this one. It keeps its opener.

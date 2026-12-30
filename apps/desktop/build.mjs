@@ -66,6 +66,17 @@ await Promise.all([
     sourcemap: true,
   }),
   build({
+    // Sign-in popups of the built-in browser: only Chrome's page objects (src/preload/chrome-page.ts).
+    entryPoints: [resolve(root, "src/preload/browser-popup.ts")],
+    outfile: resolve(dist, "preload/browser-popup.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    sourcemap: true,
+  }),
+  build({
     // Markdown attachment preview page; served by the hermes-preview: protocol.
     entryPoints: [resolve(root, "src/preview/markdown.tsx")],
     outfile: resolve(dist, "renderer/markdown-preview.js"),

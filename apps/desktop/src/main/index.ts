@@ -719,6 +719,7 @@ const createMainWindow = (): BrowserWindow => {
   publishedSnapshot = undefined;
   browser = new DesktopBrowserSidebar(window, () => tabs?.publish(), (contents, skip) => tabs?.attachShortcuts(contents, skip), {
     preload: join(__dirname, '../preload/browser-page.cjs'),
+    popupPreload: join(__dirname, '../preload/browser-popup.cjs'),
     windowRenderer: { html: join(__dirname, '../renderer/index.html'), preload: join(__dirname, '../preload/index.cjs'), secure: secureSettings },
     focusChanged: () => browserControl?.sync(),
     signIn: (parent, challenge) => askHttpAuth(parent, __dirname, secureSettings, challenge),

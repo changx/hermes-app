@@ -1,8 +1,12 @@
 // Page reader for the built-in browser. Runs as the browser pane preload, which Electron executes in
 // an isolated world (contextIsolation): the page cannot see this script, its variables or its refs.
 // It reads the DOM only. Refs live in this world's maps and are never written back into the page.
-// No object is exposed to the page. The main process talks to it over IPC.
+// It exposes nothing of its own to the page. The one addition to the page is Chrome's own page objects
+// (chrome-page.ts), which Google sign-in requires. The main process talks to it over IPC.
 import { ipcRenderer } from 'electron';
+import { installChromePageObjects } from './chrome-page';
+
+installChromePageObjects();
 
 const INTERACTIVE = [
   'a[href]', 'button', 'input:not([type=hidden])', 'select', 'textarea', 'summary', '[contenteditable=""]', '[contenteditable="true"]',
