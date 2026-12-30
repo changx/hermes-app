@@ -70,7 +70,8 @@ type Pane = {
   /** Separate-window mode: this Session's own browser window and its page slot. */
   window?: BrowserWindow; slot?: Bounds; windowBaseline?: DesktopSnapshot; windowRevision: number;
 };
-type SessionState = { session: Session; panes: Set<Pane>; decisions: Map<string, boolean>; asking: Map<string, Promise<boolean>>; signingIn: Map<string, Promise<HttpCredentials | undefined>> };
+type SessionState = { session: Session; panes: Set<Pane>; decisions: Map<string, boolean>; asking: Map<string, Promise<boolean>>; signingIn: Map<string, Promise<HttpCredentials | undefined>>;
+  /** Certificates the user accepted, as `host|fingerprint`, until quit. */ trusted: Set<string>; trusting: Map<string, Promise<boolean>> };
 type LoginCallback = (username?: string, password?: string) => void;
 
 /** Logins persist per Project (Channel); see docs/desktop-browser-control.md. */
@@ -137,6 +138,10 @@ function uniqueDownload(directory: string, name: string): string {
 }
 
 type WindowPreference = { mode: DesktopBrowserMode; bounds?: { x: number; y: number; width: number; height: number } };
+/** Chromium net errors -200 to -299 are certificate errors (for example -202, ERR_CERT_AUTHORITY_INVALID). */
+const certificateError = (code: number) => code <= -200 && code > -300;
+const failure = (code: number | undefined) => code !== undefined && code <= -200 && code > -300
+  ? 'The site’s certificate is not trusted, so the page did not open. Reload to choose again.' : 'The page could not be loaded. Check the address or reload.';
 const DEFAULT_WINDOW = { width: 1100, height: 820 };
 const CASCADE = 28;
 
@@ -153,6 +158,8 @@ export type BrowserSidebarOptions = {
   askPermission?: (host: string, text: string) => Promise<boolean>;
   /** Asks the user for an HTTP (401/407) username and password. Without it, sign-in is cancelled. */
   signIn?: (parent: BrowserWindow, challenge: HttpAuthChallenge) => Promise<HttpCredentials | undefined>;
+  /** Asks the user to open a site whose certificate is not trusted. Tests replace it. */
+  askCertificate?: (parent: BrowserWindow, host: string) => Promise<boolean>;
   downloadsDirectory?: () => string;
   preload?: string;
 };
@@ -317,10 +324,36 @@ export class DesktopBrowserSidebar {
     }
     void pending.then(credentials => { try { if (credentials) callback(credentials.username, credentials.password); else callback(); } catch { /* The page is gone. */ } });
   }
+  /**
+   * A certificate that is not trusted (self-signed, as on routers and other devices without a domain name):
+   * the user decides, as with "Proceed" in Chrome. The choice applies to this host and certificate, per partition, until quit.
+   * Resources from other hosts with untrusted certificates are refused without asking.
+   */
+  private trustCertificate(shared: SessionState, parent: () => BrowserWindow, event: Electron.Event, url: string, certificate: Electron.Certificate, callback: (trust: boolean) => void, isMainFrame: boolean): void {
+    event.preventDefault();
+    const answer = (trust: boolean) => { try { callback(trust); } catch { /* The page is gone. */ } };
+    let host: string;
+    try { const parsed = new URL(url); if (parsed.protocol !== 'https:' && parsed.protocol !== 'wss:') return answer(false); host = parsed.host; } catch { return answer(false); }
+    const key = `${host}|${certificate.fingerprint}`;
+    if (shared.trusted.has(key)) return answer(true);
+    if (!isMainFrame) return answer(false);
+    let pending = shared.trusting.get(key);
+    if (!pending) {
+      pending = this.askCertificate(parent(), host).catch(() => false).then(trust => { if (trust) shared.trusted.add(key); shared.trusting.delete(key); return trust; });
+      shared.trusting.set(key, pending);
+    }
+    void pending.then(answer);
+  }
+  private askCertificate(parent: BrowserWindow, host: string): Promise<boolean> {
+    if (this.options.askCertificate) return this.options.askCertificate(parent, host);
+    const box = { type: 'warning' as const, buttons: ['Cancel', 'Open Anyway'], defaultId: 0, cancelId: 0, message: `The certificate of ${host} is not trusted.`,
+      detail: 'The site may use a self-signed certificate, as many routers and other devices do. Someone could also be pretending to be this site. Open it only if you know this device or site.\n\nHermes remembers your choice for this certificate until you quit.' };
+    return (parent.isDestroyed() ? dialog.showMessageBox(box) : dialog.showMessageBox(parent, box)).then(result => result.response === 1, () => false);
+  }
   private sessionFor(partition: string): SessionState {
     const existing = sessions.get(partition); if (existing) return existing;
     const session = electronSession.fromPartition(partition);
-    const state: SessionState = { session, panes: new Set(), decisions: new Map(), asking: new Map(), signingIn: new Map() };
+    const state: SessionState = { session, panes: new Set(), decisions: new Map(), asking: new Map(), signingIn: new Map(), trusted: new Set(), trusting: new Map() };
     sessions.set(partition, state);
     session.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome));
     const decide = (permission: string, origin: string | undefined): Promise<boolean> => {
@@ -417,6 +450,7 @@ export class DesktopBrowserSidebar {
     };
     contents.on('will-attach-webview', event => event.preventDefault());
     contents.on('login', (event, details, info, callback) => this.signIn(shared, () => this.host(pane), event, details.url, info, callback));
+    contents.on('certificate-error', (event, url, _error, certificate, callback, isMainFrame) => this.trustCertificate(shared, () => this.host(pane), event, url, certificate, callback, isMainFrame));
     contents.on('will-frame-navigate', event => { if (!allowed(event.url) && !(!event.isMainFrame && event.url.startsWith(`${pdfExtension}/`))) event.preventDefault(); });
     contents.on('will-redirect', (event, url) => { if (!allowed(url)) event.preventDefault(); });
     contents.setWindowOpenHandler(({ url, disposition }) => {
@@ -433,6 +467,7 @@ export class DesktopBrowserSidebar {
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       child.webContents.on('will-attach-webview', event => event.preventDefault());
       child.webContents.on('login', (event, details, info, callback) => this.signIn(shared, () => child, event, details.url, info, callback));
+      child.webContents.on('certificate-error', (event, url, _error, certificate, callback, isMainFrame) => this.trustCertificate(shared, () => child, event, url, certificate, callback, isMainFrame));
       child.webContents.on('will-frame-navigate', event => { if (!navigable(event.url) && event.isMainFrame) event.preventDefault(); });
     });
     // Any real press or key from the user while Hermes works on the page is a takeover.
@@ -445,7 +480,7 @@ export class DesktopBrowserSidebar {
     contents.on('did-stop-loading', () => { this.update(id, { loading: false }); navigation(); });
     contents.on('did-navigate', navigation); contents.on('did-navigate-in-page', navigation);
     contents.on('page-title-updated', (_event, title) => this.update(id, { title: title.slice(0, 200) || 'Browser' }));
-    contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => { if (isMainFrame && code !== -3) this.update(id, { loading: false, error: 'The page could not be loaded. Check the address or reload.' }); });
+    contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => { if (isMainFrame && code !== -3) this.update(id, { loading: false, error: failure(code) }); });
     contents.on('render-process-gone', () => { this.failRequests(pane, 'The page stopped.'); this.update(id, { loading: false, error: 'The browser stopped. Reload to open this page again.' }); });
     this.changed(); return pane;
   }
@@ -462,7 +497,7 @@ export class DesktopBrowserSidebar {
     const generation = ++pane.generation;
     this.update(id, { error: undefined, title: url === 'about:blank' ? 'Browser' : pane.state.title });
     try { await pane.view.webContents.loadURL(url); }
-    catch { if (this.panes.get(id) === pane && pane.generation === generation) this.update(id, { loading: false, error: 'The page could not be loaded. Check the address or reload.' }); }
+    catch (error) { if (this.panes.get(id) === pane && pane.generation === generation) this.update(id, { loading: false, error: failure((error as { errno?: number }).errno) }); }
   }
   /** One file. A MediaFile belongs to the preview from here on: closing or replacing the preview disposes it. */
   async document(id: string, file: PreviewItem, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
