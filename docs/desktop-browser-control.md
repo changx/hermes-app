@@ -192,3 +192,10 @@ Agent（Gateway 进程，hermes-app-dev profile）
 - 验证：`tests/browser-certificate.test.mjs` 在真实 Electron/Xvfb 中通过（自签证书、只有 IP 地址的 HTTPS 服务器）：Cancel 后网站收不到请求并显示证书提示，Open Anyway 后打开，同一证书不再询问，其他 host 的不受信任证书被拒绝。去掉改动后同一测试失败（`ERR_CERT_AUTHORITY_INVALID`）。相关浏览器测试 24 个通过。Mac mini 上 `desktop:check` 通过（313 通过、81 跳过、0 失败）。
 - 发布：发布脚本两次在打包签名阶段因 SSH 断开退出（255）。把脚本中的远程步骤原样用 `nohup` 在 Mac mini 上运行：Developer ID 签名、公证、staple、`spctl` 和 SHA-256 全部通过；文件用 `rsync --partial` 取回，再用 `--publish-built` 发布。GitHub Release `v0.1.177` 只有 DMG 和 `.sha256`；更新 feed 对 0.1.176 返回 200（0.1.177），对 0.1.177 返回 204。
 - 待验收：Jamie 的 Mac 上打开一个自签证书的设备管理页面（例如路由器）。
+
+## 17. Google 登录发布（v0.1.180，2026-12-29，Jamie 授权：“合并发布”）
+
+- 提交 `ed72c28`（功能）、`67c2c77`（版本号），tag `v0.1.180`。内容见 §8“Chrome 页面对象”。
+- 验证：`tests/browser-chrome-objects-native.test.mjs` 在真实 Electron/Xvfb 中通过（tab 页面、页面打开的新 tab、登录弹出窗口在页面脚本之前都有三个对象，页面看不到 App 的其他对象）。本机逐个文件运行整套桌面测试：397 个，390 通过，7 个失败；这 7 个在 `main` 上同样失败（6 个 Chromium 渲染层测试和 `native-tabs` 的 “full history”）。Mac mini 上 `desktop:check`：397 个，313 通过，0 失败，84 跳过；`npm audit` 0 个漏洞。
+- 发布：前两次运行在打包阶段失败，原因是 Mac mini 到 GitHub 的网络（第一次连接被对方关闭，第二次 `github.com:443` 连接超时）。等 `github.com` 从 Mac mini 恢复响应后第三次运行成功。Developer ID 签名、公证并 staple，`spctl` 接受 DMG 和 App（“Notarized Developer ID”）；更新 zip 的 `app.asar` 含 `dist/preload/browser-popup.cjs`。GitHub Release `v0.1.180` 只有 DMG 和 `.sha256`；保留 v0.1.180 和 v0.1.179。更新 feed 对 0.1.179 返回 200（0.1.180），对 0.1.180 返回 204。
+- 待验收：Jamie 的 Mac 上用真实账户登录 Google（含密码和两步验证）。
