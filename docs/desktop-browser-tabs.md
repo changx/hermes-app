@@ -1,6 +1,6 @@
 # Desktop browser: tabs in a Session's browser
 
-Status: implemented on branch `feat/desktop-browser-tabs`, verified on Linux/Xvfb. macOS acceptance is pending.
+Status: released in desktop v0.1.179 (2026-12-29). macOS acceptance on Jamie's Mac is pending.
 
 ## Confirmed requirement (Jamie, 2026-12-29)
 
@@ -59,3 +59,12 @@ Fix found on the way: a `WebContentsView` that is hidden before it gets its firs
   - Production browser executor: Hermes acts on the front tab; it stays on its tab when the user shows another tab, and the background tab keeps a real size; a click that opens a new tab moves Hermes there (`new_tab: true`) without taking the front; the next snapshot reads the new tab with its layout; handoff brings Hermes's tab to the front; takeover and resume on that tab; after its tab closes, Hermes uses the front tab.
 - `browser-sidebar-native.test.mjs` updated to the new rules: a preview after browsing opens a new tab and the web page keeps its tab; a conversation link and `window.open` open new tabs (`window.opener` kept). All other checks unchanged.
 - Not verified: macOS look and pointer feel, trackpad scrolling of a long tab row.
+
+## Release v0.1.179 (2026-12-29, authorized by Jamie: "合并发布")
+
+- Commits: `9c1f4c6` (feature), `f161044` (dependency fix), `5354436` (version). Tag `v0.1.179`.
+- Tag `v0.1.178` (`18d0c28`) was pushed but has no release: the release script stopped at `npm audit` on a new moderate advisory for `minimatch` 11.0.10 (GHSA-p9q2-3w37-w9wr; build-time only, via `@electron/packager` → `@electron/asar`). `f161044` updates the lockfile to `minimatch` 11.0.31; `npm audit` then reports 0 vulnerabilities. The published tag was not moved.
+- Mac mini (`scripts/macmini-desktop-release.sh v0.1.179`): `desktop:check` 396 tests, 313 pass, 0 fail, 83 skipped. Developer ID signed, notarized and stapled; `spctl` accepts the DMG and the app ("Notarized Developer ID"). SHA-256 of DMG and update zip checked.
+- GitHub Release `v0.1.179` has only the DMG and its `.sha256`. Releases kept: v0.1.179 and v0.1.177. The update feed answers 0.1.177 with 0.1.179 (200) and 0.1.179 with 204.
+- No mobile, plugin, Expo or Gateway change.
+- Pending: tabs on Jamie's Mac (look, pointer feel, Hermes in a background tab).
