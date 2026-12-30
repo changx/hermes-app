@@ -529,6 +529,27 @@ dialog.labels-editor::backdrop { background: #0005; }
 @keyframes browser-control-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .browser-control-agent > span::before { animation: none; } }
 .browser-title button:hover, .browser-toolbar button:not(:disabled):hover { background: var(--app-border); }
+.browser-tabs { gap: 4px; padding: 6px 8px; }
+.browser-tab-list { display: flex; flex: 1; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.browser-tab-list::-webkit-scrollbar { display: none; }
+.browser-tab { display: flex; align-items: center; flex: 0 1 180px; min-width: 64px; border-radius: 6px; color: var(--app-muted); }
+.browser-tab:hover { background: var(--app-border); }
+.browser-tab.active { background: var(--app-surface); color: var(--app-text); box-shadow: 0 0 0 1px var(--app-border) inset; }
+.browser-title .browser-tab button { color: inherit; }
+.browser-tab [role="tab"] { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: left; padding: 4px 6px; }
+.browser-title .browser-tab button:hover { background: transparent; }
+.browser-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.browser-title .browser-tab-close { flex: none; padding: 2px 6px; opacity: 0; }
+.browser-tab:hover .browser-tab-close, .browser-tab:focus-within .browser-tab-close, .browser-tab.active .browser-tab-close { opacity: 1; }
+.browser-tab-loading, .browser-tab-control { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.browser-tab-loading { border: 1.5px solid var(--app-muted); border-right-color: transparent; animation: browser-tab-spin .8s linear infinite; }
+.browser-tab-control-agent { background: var(--app-accent); animation: browser-control-pulse 1.4s ease-in-out infinite; }
+.browser-tab-control-user { background: var(--app-muted); }
+.browser-tab-control-waiting { background: var(--app-accent); }
+@keyframes browser-tab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .browser-tab-loading, .browser-tab-control-agent { animation: none; } }
+.browser-tab-add { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.browser-tab-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .composer-attachments > span, .session-files li { gap: 6px; }
 
 .empty-session { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--app-muted); }

@@ -1,6 +1,6 @@
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeImage, net, Notification, powerMonitor, protocol, screen, shell } from "electron";
 import { updateDraftPresence } from './draft-presence';
-import { DesktopBrowserSidebar, browserPartition } from './browser-sidebar';
+import { DesktopBrowserSidebar, browserPartition, type BrowserTabAction } from './browser-sidebar';
 import { DesktopBrowserControl } from './browser-control';
 import { MacDriver } from './mac-control';
 import { claudeConfigPath, McpHost, type McpConfirmation, type McpConfirmRequest } from './mcp-host';
@@ -131,12 +131,12 @@ const service = new DesktopConnections((snapshot) => {
   }
 });
 
-/** Opens a web link in the browser panel of the sender's tab (or of the active tab), else in the system browser. */
+/** Opens a web link in a new tab of the browser panel of the sender's tab (or of the active tab), else in the system browser. */
 const openWebLink = (contents: Electron.WebContents, url: string, disposition = 'foreground-tab') => {
   // Cmd+click: the system browser.
   if (opensInSystemBrowser(disposition)) { if (isSystemBrowserUrl(url)) void shell.openExternal(url); return; }
   try { if (!/^https?:/i.test(url)) return; const validated = browserUrl(url), tab = tabs?.browserOwner(contents) ?? (tabs?.activeTabId ? tabs.tabs.get(tabs.activeTabId) : undefined);
-    if (tab) void browser?.open(tab.id, validated); else if (isAllowedExternalUrl(url)) void shell.openExternal(url);
+    if (tab) void browser?.open(tab.id, validated, { newTab: true }); else if (isAllowedExternalUrl(url)) void shell.openExternal(url);
   } catch { /* Reject unsupported schemes and embedded credentials. */ }
 };
 /** The right-click menu of the main window and the tab pages: copy, web search, find in page, Hermes search. */
@@ -198,7 +198,7 @@ const texts = (value: unknown, maximumItems: number, maximumLength: number): str
 // Session, browser and attachment actions reject it before any handler runs.
 const SETTINGS_CHANNELS = new Set(['desktop:get-snapshot', 'desktop:get-model-settings', 'desktop:set-model-settings', 'desktop:get-vault-items', 'desktop:add-vault-item', 'desktop:remove-vault-item', 'desktop:update-vault-item', 'desktop:import-vault-csv', 'desktop:get-member-identity', 'desktop:get-env-keys', 'desktop:set-env-key', 'desktop:remove-env-key', 'desktop:get-profile-files', 'desktop:save-profile-file', 'desktop:add-connection', 'desktop:remove-connection', 'desktop:rename-connection', 'desktop:add-group', 'desktop:rename-group', 'desktop:remove-group', 'desktop:assign-group', 'desktop:get-app-icon', 'desktop:set-app-icon', 'desktop:get-mcp', 'desktop:save-mcp', 'desktop:set-mcp-approval', 'desktop:import-claude-mcp', 'desktop:show-mcp-file']);
 // A separate browser window may use only its own browser controls.
-const BROWSER_WINDOW_CHANNELS = new Set(['desktop:get-snapshot', 'desktop:open-browser', 'desktop:browser-bounds', 'desktop:browser-action', 'desktop:browser-control', 'desktop:set-browser-mode']);
+const BROWSER_WINDOW_CHANNELS = new Set(['desktop:get-snapshot', 'desktop:open-browser', 'desktop:browser-bounds', 'desktop:browser-action', 'desktop:browser-control', 'desktop:set-browser-mode', 'desktop:browser-tab']);
 // A Remote browser window may use only its own screen, its snapshot and the clipboard.
 const REMOTE_SCREEN_CHANNELS = new Set(['desktop:get-snapshot', 'desktop:remote-screen-connect', 'desktop:remote-screen-clipboard', 'desktop:copy-text']);
 const registerDesktopApi = (): void => {
@@ -314,6 +314,11 @@ const registerDesktopApi = (): void => {
     browser?.action(tab.id, action as 'back' | 'forward' | 'reload' | 'stop' | 'close');
     if (action === 'close' && fromShell) tab.view.webContents.focus();
   });
+  handle('desktop:browser-tab', (event, action: unknown, tabId: unknown) => {
+    browserSender(event); const tab = browserTab(event);
+    if (!['new', 'select', 'close', 'next', 'previous'].includes(action as string)) throw new Error('Invalid browser action');
+    browser?.tab(tab.id, action as BrowserTabAction, tabId === undefined ? undefined : text(tabId, 40));
+  });
   handle('desktop:set-browser-mode', (event, mode: unknown) => {
     browserSender(event); if (mode !== 'sidebar' && mode !== 'window') throw new Error('Invalid browser mode');
     browser?.setMode(mode);
@@ -332,7 +337,7 @@ const registerDesktopApi = (): void => {
     const ids = sequence === undefined ? [] : sequence.map(value => text(value, 200));
     // A published HTML page opens at its own link, where its images and videos load.
     const page = service.attachmentPage(attachmentId, thread);
-    if (page) { await browser?.open(tab.id, browserUrl(page)); return; }
+    if (page) { await browser?.open(tab.id, browserUrl(page), { newTab: true }); return; }
     const current = () => tabs?.tabs.get(tab.id) === tab && (asker === tab || tabs?.panels.get(asker.id) === asker) && asker.threadId === thread && tab.connectionKey === key && service.hasConnection(key);
     const sibling = (assets: Array<{ id: string; name: string }>) => async (name: string) => {
       const matches = assets.filter(item => item.name === name);

@@ -45,7 +45,7 @@ async function until(check,label){console.log('CHECK '+label);const end=Date.now
  await until(()=>evaluate(chat,'document.querySelectorAll(".attachment-row").length===7'),'attachment cards in two messages');
  // The user clicks Preview on the second file of the first message.
  await evaluate(chat,'(()=>{const row=[...document.querySelectorAll(".attachment-row")].find(e=>e.textContent.includes("pixel.png"));[...row.querySelectorAll("button")].find(e=>e.textContent==="Preview").click()})()');
- await until(()=>browser.panes.has(tab.id),'pane created');const web=browser.panes.get(tab.id).view.webContents;
+ await until(()=>browser.browsers.has(tab.id),'pane created');const web=browser.browsers.get(tab.id).view.webContents;
  const state=()=>evaluate(web,'(()=>{const t=document.getElementById("track");if(!t)return null;return {title:document.title,counter:document.getElementById("counter").textContent,index:Math.round(t.scrollLeft/t.clientWidth),filled:[...t.children].map(s=>s.childElementCount),prev:document.getElementById("prev").disabled,next:document.getElementById("next").disabled};})()');
  const at=async(index,name)=>{await until(async()=>{const s=await state();return s&&s.index===index&&s.title===name&&s.counter===(index+1)+' / 7';},'slide '+index+' '+name);};
  await at(1,'pixel.png');
@@ -64,7 +64,7 @@ async function until(check,label){console.log('CHECK '+label);const end=Date.now
  await at(2,'notes.txt');
  await until(async()=>{const f=frameFor('notes.txt');return !!f&&await f.executeJavaScript('document.querySelector("pre")?.textContent.includes("<script>")&&window.evil===undefined').catch(()=>false);},'text slide escaped');
  // Trackpad: a horizontal two-finger scroll over the slide moves to the next one (the text frame chains the scroll).
- const box=browser.panes.get(tab.id).view.getBounds(),x=Math.round(box.width/2),y=Math.round(box.height/2);
+ const box=browser.browsers.get(tab.id).view.getBounds(),x=Math.round(box.width/2),y=Math.round(box.height/2);
  for(let i=0;i<12;i++){web.sendInputEvent({type:'mouseWheel',x,y,deltaX:-60,deltaY:0,canScroll:true,hasPreciseScrollingDeltas:true});await new Promise(r=>setTimeout(r,16));}
  await at(3,'document.pdf');
  const pdfPage=async()=>{const bitmap=(await web.capturePage()).toBitmap();let white=0;for(let i=0;i<bitmap.length;i+=4)if(bitmap[i]>245&&bitmap[i+1]>245&&bitmap[i+2]>245)white++;return white>2000;};

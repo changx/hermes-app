@@ -52,7 +52,7 @@ const cache=path.join(__dirname,'temp','Hermes','preview-media'),cached=()=>fs.e
  await until(()=>evaluate(chat,'document.querySelectorAll(".attachment-row").length===4'),'attachment cards');
  // Single-file preview of the 12 MiB video (no sequence).
  await evaluate(chat,'window.hermesDesktop.previewAttachment("big")');
- await until(()=>browser.panes.has(tab.id),'pane created');const web=browser.panes.get(tab.id).view.webContents;
+ await until(()=>browser.browsers.has(tab.id),'pane created');const web=browser.browsers.get(tab.id).view.webContents;
  const video='document.querySelector("video")';
  await until(()=>evaluate(web,'(v=>!!v&&v.readyState>=1&&v.videoWidth===32)('+video+')'),'metadata loads before the download ends');
  assert.deepEqual(memory,[],'not held in memory');assert.deepEqual(streamed,['big']);assert.equal(cached().length,1,'one cache file while previewing');

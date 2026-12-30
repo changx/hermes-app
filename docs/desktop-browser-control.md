@@ -106,7 +106,7 @@ Agent（Gateway 进程，hermes-app-dev profile）
 ## 8. 权限：和普通 Chrome 一致
 
 - 顶层导航允许 `http`、`https`、`about:blank`，以及附件预览使用的 `hermes-preview`。子资源不再按白名单拦截，只拦截 `file:` 和 `chrome:`（内置 PDF 阅读器需要的资源除外）。
-- 带窗口特性的弹出窗口（例如第三方登录）打开为真实的子窗口，使用同一个 session。普通的新标签页链接在当前 pane 里打开。
+- 带窗口特性的弹出窗口（例如第三方登录）打开为真实的子窗口，使用同一个 session。普通的新标签页链接在同一个浏览器的新 tab 中打开，见 [desktop-browser-tabs.md](desktop-browser-tabs.md)。Agent 在多个 tab 中的行为也见该文档。
 - 允许下载，文件保存到系统“下载”文件夹，侧栏显示保存结果。
 - 摄像头、麦克风、定位、通知等权限显示询问提示，由用户选择。选择在本次运行期间按网站记住。
 - HTTP 认证（服务器返回 401，或代理返回 407）：在显示该页面的窗口上弹出“Sign in”表单（macOS 为 sheet），填写用户名和密码。和 Chrome 一样，不显示服务器给出的 realm 文字；`http:` 页面显示“连接不安全”提示。同一服务器和 realm 的多个请求共用一个表单。Cancel、Esc 或关闭表单时取消认证，页面显示服务器的 401 页面。密码错误时 Chromium 再次询问。接受的凭据由 Chromium 在本次运行期间按 partition 保存，App 不写入磁盘。表单页面（`src/auth/http-auth.*`，主进程 `src/main/http-auth-window.ts`）不加 preload，不用 IPC；主进程填入文字并读取结果。Agent 操作的页面遇到认证时也显示同一表单，由用户填写。

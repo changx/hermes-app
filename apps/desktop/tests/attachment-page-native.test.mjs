@@ -51,7 +51,7 @@ const server=http.createServer((req,res)=>{served.push(req.url);
  assert.equal(await evaluate(chat,'[...document.querySelectorAll(".attachment-row")].find(e=>e.textContent.includes("pixel.png")).querySelector("a")'),null);
  // Preview: the sidebar loads the page from the server, and its relative image loads too.
  await click(chat,'report.html','Preview');
- await until(()=>browser.panes.has(tab.id),'pane created');const web=browser.panes.get(tab.id).view.webContents;
+ await until(()=>browser.browsers.has(tab.id),'pane created');const web=browser.browsers.get(tab.id).view.webContents;
  await until(()=>web.getURL()===pageUrl,'sidebar at the page link');
  await until(()=>evaluate(web,'(i=>!!i&&i.complete&&i.naturalWidth===1)(document.getElementById("pic"))'),'page image loaded from its folder');
  assert.ok(served.includes('/media/'+PAGE+'/site/assets/p.png'),'image requested under the page folder');

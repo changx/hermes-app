@@ -13,7 +13,12 @@ export type DesktopBrowserMode = 'sidebar' | 'window';
 export type DesktopBrowserState = Readonly<{ open: boolean; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string;
   /** Saved download and similar one-line results. */ notice?: string;
   /** Agent control of this page: Hermes working, the user took over, or Hermes waits for the user. */
-  control?: 'agent' | 'user' | 'waiting'; controlMessage?: string }>;
+  control?: 'agent' | 'user' | 'waiting'; controlMessage?: string;
+  /** The browser's tabs in order, and the front tab. The other fields describe the front tab. */
+  tabs?: readonly DesktopBrowserTab[]; activeTab?: string }>;
+/** One browser tab: `control` shows that Hermes works on it, or waits for the user there. */
+export type DesktopBrowserTab = Readonly<{ id: string; title: string; loading: boolean; blank: boolean; control?: 'agent' | 'user' | 'waiting' }>;
+export type DesktopBrowserTabAction = 'new' | 'select' | 'close' | 'next' | 'previous';
 
 export type DesktopChannel = Readonly<{ id: string; name: string; description?: string; connectionName?: string; connectionKey?: string;
   /** The Channel's server accepts a model when a session is created. */ supportsThreadModel?: boolean;
@@ -327,6 +332,8 @@ export interface HermesDesktopApi {
   setBrowserBounds(bounds: { x: number; y: number; width: number; height: number; visible: boolean }): Promise<void>;
   /** Built-in sidebar or separate windows; moves open pages without reloading them. */
   setBrowserMode(mode: DesktopBrowserMode): Promise<void>;
+  /** Browser tabs: open a new tab, show or close the tab `tabId`, or show the next / previous tab. */
+  browserTab(action: DesktopBrowserTabAction, tabId?: string): Promise<void>;
   /** `automation` opens a New automation tab: its first message starts the automation's settings conversation. */
   newTab(channelId?: string, automation?: boolean): Promise<void>;
   activateTab(tabId: string): Promise<void>;

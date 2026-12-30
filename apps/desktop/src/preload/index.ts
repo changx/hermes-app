@@ -49,6 +49,7 @@ const api: HermesDesktopApi = Object.freeze({
   browserControl: (action: 'stop' | 'resume' | 'done'): Promise<void> => ipcRenderer.invoke('desktop:browser-control', action),
   setBrowserBounds: (bounds: { x: number; y: number; width: number; height: number; visible: boolean }): Promise<void> => ipcRenderer.invoke('desktop:browser-bounds', bounds),
   setBrowserMode: (mode: 'sidebar' | 'window'): Promise<void> => ipcRenderer.invoke('desktop:set-browser-mode', mode),
+  browserTab: (action: 'new' | 'select' | 'close' | 'next' | 'previous', tabId?: string): Promise<void> => ipcRenderer.invoke('desktop:browser-tab', action, tabId),
   newTab: (channelId?: string, automation?: boolean): Promise<void> => ipcRenderer.invoke('desktop:new-tab', channelId, automation === true),
   activateTab: (id: string): Promise<void> => ipcRenderer.invoke('desktop:activate-tab', id),
   closeTab: (id: string): Promise<void> => ipcRenderer.invoke('desktop:close-tab', id),

@@ -40,13 +40,13 @@ async function until(check,label){console.log('CHECK '+label);const end=Date.now
  // 1. Cancel: no request reaches the site, the page shows the certificate message, and the choice is not remembered.
  void browser.open(tab.id,base+'/one');await until(()=>asked.length===1,'asked once');
  assert.deepEqual(asked[0],{host:'127.0.0.1:'+port,parent:true});release();
- await until(()=>/certificate is not trusted/.test(browser.panes.get(tab.id).state.error||''),'certificate message after cancel');assert.deepEqual(seen,[]);
+ await until(()=>/certificate is not trusted/.test(browser.browsers.get(tab.id).state.error||''),'certificate message after cancel');assert.deepEqual(seen,[]);
  // 2. Open Anyway: the page opens; resources from the same host load, another host with an untrusted certificate is refused without asking.
  reply=true;void browser.open(tab.id,base+'/two');await until(()=>asked.length===2,'asked again after cancel');release();
- const web=browser.panes.get(tab.id).view.webContents;
+ const web=browser.browsers.get(tab.id).view.webContents;
  await until(()=>evaluate(web,'document.querySelector("#inside")?.textContent==="Router /two"&&document.querySelector("#same").complete&&document.querySelector("#other").complete'),'page opened');
  assert.equal(await evaluate(web,'document.querySelector("#same").naturalWidth'),1);assert.equal(await evaluate(web,'document.querySelector("#other").naturalWidth'),0);
- assert.equal(browser.panes.get(tab.id).state.error,undefined);
+ assert.equal(browser.browsers.get(tab.id).state.error,undefined);
  // 3. The same host and certificate open again without asking until quit.
  await browser.open(tab.id,base+'/three');await until(()=>evaluate(web,'document.querySelector("#inside")?.textContent==="Router /three"'),'remembered');
  assert.equal(asked.length,2);assert.ok(!seen.some(u=>u.startsWith('localhost')),'the other host got no request');

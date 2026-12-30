@@ -41,7 +41,7 @@ const until=async(check,label,ms=12000)=>{const end=Date.now()+ms;while(Date.now
   const sidebar=new DesktopBrowserSidebar(window,()=>changes++,undefined,{preload:path.join(__dirname,'browser-page.cjs'),partitionFor:id=>partitions[id],askPermission:async(host,text)=>{asked.push(host+' '+text);return false;},downloadsDirectory:()=>downloads});
   sidebar.setBounds({x:600,y:0,width:600,height:800,visible:true});sidebar.layout('a',true);
   const run=(id,action,args={},signal=new AbortController().signal,timeout=30000)=>sidebar.command(id,action,args,signal,timeout);
-  const web=()=>sidebar.panes.get('a').view.webContents,main=code=>web().executeJavaScript(code);
+  const web=()=>sidebar.browsers.get('a').view.webContents,main=code=>web().executeJavaScript(code);
   const nav=await run('a','navigate',{url:base+'/form'});assert.equal(nav.url,base+'/form');assert.equal(nav.title,'Form');
   assert.equal(sidebar.state('a').control,'agent','Hermes working is visible');
   const before=await main('document.documentElement.outerHTML'),globals=await main('Object.keys(window).length');
@@ -80,11 +80,11 @@ const until=async(check,label,ms=12000)=>{const end=Date.now()+ms;while(Date.now
   await run('a','navigate',{url:base+'/download'});await until(()=>sidebar.state('a').notice?.includes('report.txt'),'download saved');assert.equal(fs.readFileSync(path.join(downloads,'report.txt'),'utf8'),'saved file');
   // Logins are shared inside a Project and isolated between Projects.
   await run('a','navigate',{url:base+'/login'});
-  await run('b','navigate',{url:base+'/whoami'});assert.equal(await sidebar.panes.get('b').view.webContents.executeJavaScript('who.textContent'),'login=yes');
-  await run('c','navigate',{url:base+'/whoami'});assert.equal(await sidebar.panes.get('c').view.webContents.executeJavaScript('who.textContent'),'nobody');
+  await run('b','navigate',{url:base+'/whoami'});assert.equal(await sidebar.browsers.get('b').view.webContents.executeJavaScript('who.textContent'),'login=yes');
+  await run('c','navigate',{url:base+'/whoami'});assert.equal(await sidebar.browsers.get('c').view.webContents.executeJavaScript('who.textContent'),'nobody');
   // Background page keeps a real size for layout and screenshots.
-  sidebar.layout('a',true);const hidden=sidebar.panes.get('c').view;assert.equal(hidden.getVisible(),false);assert.ok(hidden.getBounds().width>=600);
-  sidebar.remove('a');assert.equal(sidebar.panes.has('a'),false);
+  sidebar.layout('a',true);const hidden=sidebar.browsers.get('c').view;assert.equal(hidden.getVisible(),false);assert.ok(hidden.getBounds().width>=600);
+  sidebar.remove('a');assert.equal(sidebar.browsers.has('a'),false);
   const persisted=require('electron').session.fromPartition(partitions.b);assert.ok((await persisted.cookies.get({name:'login'})).length===1,'closing a page keeps the Project login');
   console.log('BROWSER_CONTROL_NATIVE_OK');server.close();app.exit(0);
 })().catch(error=>{console.error(error.stack);server.close();app.exit(1);});

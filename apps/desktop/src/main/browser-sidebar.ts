@@ -63,14 +63,41 @@ async function galleryItem(doc: PreviewState, gallery: GalleryState, index: numb
   }
   return gallery.cache.get(index) ?? file;
 }
-type Pane = {
-  id: string; view: WebContentsView; state: DesktopBrowserState; document?: PreviewState; generation: number; previewRequest: number; partition: string;
+type PageState = Omit<DesktopBrowserState, 'tabs' | 'activeTab'>;
+/** One browser tab: its own page, history, preview and Agent control. */
+type Page = {
+  id: string; group: SessionBrowser; view: WebContentsView; state: PageState; document?: PreviewState; generation: number; previewRequest: number;
+  /** This tab shows the Session's attachment previews; the next preview replaces it. */ preview: boolean;
   control?: BrowserControlState; ledger: InputLedger; idle?: NodeJS.Timeout; resume: Set<() => void>; handoff?: () => void; action?: AbortController;
   requests: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>;
-  /** Separate-window mode: this Session's own browser window and its page slot. */
-  window?: BrowserWindow; slot?: Bounds; windowBaseline?: DesktopSnapshot; windowRevision: number;
 };
-type SessionState = { session: Session; panes: Set<Pane>; decisions: Map<string, boolean>; asking: Map<string, Promise<boolean>>; signingIn: Map<string, Promise<HttpCredentials | undefined>>;
+/** Tabs per Session browser. Each tab is a separate page process. */
+export const MAX_BROWSER_TABS = 20;
+const TAB_LIMIT_TEXT = `This browser has ${MAX_BROWSER_TABS} tabs. Close a tab to open another.`;
+const BLANK_TITLE = 'Browser';
+/** A tab with no page: a new link or preview opens in it instead of in another tab. */
+const isBlank = (page: Page) => !page.document && !page.state.url && !page.state.loading && page.state.title === BLANK_TITLE;
+
+/** One Session's browser: its tabs and, in separate-window mode, its own window. */
+export class SessionBrowser {
+  readonly pages: Page[] = [];
+  active!: Page;
+  /** The tab Hermes works on while it holds control of the browser. */
+  agent?: Page;
+  /** Separate-window mode: this Session's own browser window and its page slot. */
+  window?: BrowserWindow; slot?: Bounds; windowBaseline?: DesktopSnapshot; windowRevision = 0;
+  private cached?: DesktopBrowserState;
+  constructor(readonly id: string, readonly partition: string) {}
+  /** The front tab's page. */
+  get view(): WebContentsView { return this.active.view; }
+  /** The front tab's state and the tab list. */
+  get state(): DesktopBrowserState {
+    return this.cached ??= { ...this.active.state, activeTab: this.active.id,
+      tabs: this.pages.map(page => ({ id: page.id, title: isBlank(page) ? 'New tab' : page.state.title || BLANK_TITLE, loading: page.state.loading, blank: isBlank(page), ...(page.control ? { control: page.control } : {}) })) };
+  }
+  invalidate(): void { this.cached = undefined; }
+}
+type SessionState = { session: Session; pages: Set<Page>; decisions: Map<string, boolean>; asking: Map<string, Promise<boolean>>; signingIn: Map<string, Promise<HttpCredentials | undefined>>;
   /** Certificates the user accepted, as `host|fingerprint`, until quit. */ trusted: Set<string>; trusting: Map<string, Promise<boolean>> };
 type LoginCallback = (username?: string, password?: string) => void;
 
@@ -93,7 +120,7 @@ const PERMISSION_TEXT: Record<string, string> = {
 };
 
 const sessions = new Map<string, SessionState>();
-const byContents = new Map<number, { owner: DesktopBrowserSidebar; pane: Pane }>();
+const byContents = new Map<number, { owner: DesktopBrowserSidebar; page: Page }>();
 let owner: DesktopBrowserSidebar | undefined;
 let ipcReady = false;
 let userAgentData: UserAgentData | undefined;
@@ -122,8 +149,8 @@ function registerIpc(): void {
   ipcMain.on('hermes-browser:response', (event, message: { id?: unknown; ok?: unknown; result?: unknown; code?: unknown; message?: unknown }) => {
     const entry = byContents.get(event.sender.id);
     if (!entry || event.senderFrame !== event.sender.mainFrame || typeof message?.id !== 'string') return;
-    const request = entry.pane.requests.get(message.id); if (!request) return;
-    entry.pane.requests.delete(message.id); clearTimeout(request.timer);
+    const request = entry.page.requests.get(message.id); if (!request) return;
+    entry.page.requests.delete(message.id); clearTimeout(request.timer);
     if (message.ok === true) request.resolve(message.result);
     else request.reject(new BrowserControlError(typeof message.code === 'string' ? message.code.slice(0, 40) : 'failed', typeof message.message === 'string' ? message.message.slice(0, 300) : 'The page could not be read.'));
   });
@@ -164,8 +191,11 @@ export type BrowserSidebarOptions = {
   preload?: string;
 };
 
+export type BrowserTabAction = 'new' | 'select' | 'close' | 'next' | 'previous';
+
 export class DesktopBrowserSidebar {
-  readonly panes = new Map<string, Pane>();
+  /** One browser per Session tab, keyed by the Session tab ID. */
+  readonly browsers = new Map<string, SessionBrowser>();
   private bounds: Bounds = { x: 0, y: 48, width: 0, height: 0, visible: false };
   private active?: string;
   private visible = false;
@@ -176,6 +206,7 @@ export class DesktopBrowserSidebar {
     owner = this; registerIpc(); this.preference = this.loadPreference();
   }
   private changed(): void { this.notify(); this.publishWindows(); }
+  private alive(page: Page): boolean { return this.browsers.get(page.group.id) === page.group && page.group.pages.includes(page); }
 
   // -- Built-in sidebar or one separate window per Session ------------------------------------
 
@@ -200,16 +231,16 @@ export class DesktopBrowserSidebar {
     if (mode !== 'sidebar' && mode !== 'window') throw new Error('Invalid browser mode');
     if (this.closed || mode === this.preference.mode) return;
     this.preference = { ...this.preference, mode }; this.savePreference();
-    for (const pane of this.panes.values()) {
-      if (mode === 'window') this.openWindow(pane);
-      else this.closeWindow(pane, true);
+    for (const group of this.browsers.values()) {
+      if (mode === 'window') this.openWindow(group);
+      else this.closeWindow(group, true);
     }
     this.layout(this.active, this.visible); this.changed();
   }
-  private host(pane: Pane): BrowserWindow { return pane.window && !pane.window.isDestroyed() ? pane.window : this.window; }
+  private host(group: SessionBrowser): BrowserWindow { return group.window && !group.window.isDestroyed() ? group.window : this.window; }
   /** Placement for a new window: the remembered one, cascaded past windows already open, kept on a screen. */
   private placement(): { x?: number; y?: number; width: number; height: number } {
-    const saved = this.preference.bounds, open = [...this.panes.values()].filter(pane => pane.window && !pane.window.isDestroyed()).length;
+    const saved = this.preference.bounds, open = [...this.browsers.values()].filter(group => group.window && !group.window.isDestroyed()).length;
     if (!saved) return { ...DEFAULT_WINDOW };
     const shifted = { ...saved, x: saved.x + open * CASCADE, y: saved.y + open * CASCADE };
     try {
@@ -218,92 +249,103 @@ export class DesktopBrowserSidebar {
     } catch { /* Screen information is unavailable before ready; use the saved place. */ }
     return shifted;
   }
-  private openWindow(pane: Pane): void {
-    if (pane.window && !pane.window.isDestroyed()) return;
+  private openWindow(group: SessionBrowser): void {
+    if (group.window && !group.window.isDestroyed()) return;
     const renderer = this.options.windowRenderer;
-    const win = new BrowserWindow({ ...this.placement(), minWidth: 420, minHeight: 320, show: false, title: pane.state.title || 'Browser', backgroundColor: '#f3f4f6', autoHideMenuBar: true,
+    const win = new BrowserWindow({ ...this.placement(), minWidth: 420, minHeight: 320, show: false, title: group.active.state.title || BLANK_TITLE, backgroundColor: '#f3f4f6', autoHideMenuBar: true,
       webPreferences: { ...(renderer ? { preload: renderer.preload } : {}), additionalArguments: ['--hermes-browser-view'], nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false } });
-    pane.window = win; pane.slot = undefined; pane.windowBaseline = undefined;
-    this.window.contentView.removeChildView(pane.view); win.contentView.addChildView(pane.view);
+    group.window = win; group.slot = undefined; group.windowBaseline = undefined;
+    for (const page of group.pages) { this.window.contentView.removeChildView(page.view); win.contentView.addChildView(page.view); }
     renderer?.secure?.(win.webContents);
     // The page title belongs to the window title bar; the toolbar page never renames it.
     win.on('page-title-updated', event => event.preventDefault());
-    win.webContents.on('before-input-event', (event, input) => this.windowShortcut(pane, event, input));
-    win.webContents.on('did-start-loading', () => { pane.windowBaseline = undefined; });
+    win.webContents.on('before-input-event', (event, input) => this.windowShortcut(group, event, input));
+    win.webContents.on('did-start-loading', () => { group.windowBaseline = undefined; });
     // Shown without focus: Agent work and previews never take the keyboard from the user.
-    win.once('ready-to-show', () => { if (!win.isDestroyed() && pane.window === win) win.showInactive(); });
+    win.once('ready-to-show', () => { if (!win.isDestroyed() && group.window === win) win.showInactive(); });
     const remember = () => { if (win.isDestroyed() || win.isMinimized() || win.isFullScreen() || win.isMaximized()) return; this.preference = { ...this.preference, bounds: win.getBounds() }; clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.savePreference(), 400); };
     win.on('resize', remember); win.on('move', remember);
     win.on('focus', () => this.options.focusChanged?.()); win.on('blur', () => this.options.focusChanged?.());
-    // Closing the window closes this Session's browser, like the sidebar's close button.
+    // Closing the window closes this Session's browser and all its tabs, like the sidebar's close button.
     // Never prevent this close: on macOS, quit closes this window first and a prevented close cancels the quit.
     win.on('close', () => {
-      if (pane.window !== win || this.panes.get(pane.id) !== pane) return;
-      win.contentView.removeChildView(pane.view); pane.window = undefined; pane.slot = undefined; pane.windowBaseline = undefined;
-      this.remove(pane.id); this.changed();
+      if (group.window !== win || this.browsers.get(group.id) !== group) return;
+      for (const page of group.pages) win.contentView.removeChildView(page.view);
+      group.window = undefined; group.slot = undefined; group.windowBaseline = undefined;
+      this.remove(group.id); this.changed();
     });
     if (renderer) void win.loadFile(renderer.html); else win.showInactive();
   }
-  /** Ends separate-window hosting. With `keep`, the page moves back into the main window. */
-  private closeWindow(pane: Pane, keep: boolean): void {
-    const win = pane.window; pane.window = undefined; pane.slot = undefined; pane.windowBaseline = undefined;
+  /** Ends separate-window hosting. With `keep`, the pages move back into the main window. */
+  private closeWindow(group: SessionBrowser, keep: boolean): void {
+    const win = group.window; group.window = undefined; group.slot = undefined; group.windowBaseline = undefined;
     if (!win || win.isDestroyed()) return;
-    win.contentView.removeChildView(pane.view);
-    if (keep && !this.window.isDestroyed()) { addPageView(this.window, pane.view); pane.view.setVisible(false); }
+    for (const page of group.pages) {
+      win.contentView.removeChildView(page.view);
+      if (keep && !this.window.isDestroyed()) { addPageView(this.window, page.view); page.view.setVisible(false); }
+    }
     win.destroy();
   }
-  private windowShortcut(pane: Pane, event: Electron.Event, input: Electron.Input): void {
-    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || input.isAutoRepeat) return;
-    // Cmd/Ctrl+W in a separate browser window closes only that window, never a workspace tab.
-    if (input.key.toLowerCase() === 'w' && pane.window) { event.preventDefault(); pane.window.close(); }
+  private windowShortcut(group: SessionBrowser, event: Electron.Event, input: Electron.Input): void {
+    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || !group.window) return;
+    const key = input.key.toLowerCase();
+    // Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab of this window.
+    if (key === 'tab' && input.control) { event.preventDefault(); this.tab(group.id, input.shift ? 'previous' : 'next'); return; }
+    if (input.isAutoRepeat) return;
+    // Cmd/Ctrl+W closes the front tab; with one tab left, the window. Never a workspace tab.
+    if (key === 'w' && !input.shift) { event.preventDefault(); if (group.pages.length > 1) this.tab(group.id, 'close', group.active.id); else group.window.close(); return; }
+    // Cmd/Ctrl+T opens a new tab in this window.
+    if (key === 't' && !input.shift) { event.preventDefault(); this.tab(group.id, 'new'); }
   }
   /** Shows a Session's separate window without taking focus. */
   reveal(id: string): void {
-    const win = this.panes.get(id)?.window;
+    const win = this.browsers.get(id)?.window;
     if (win && !win.isDestroyed() && !win.isVisible() && !win.webContents.isLoading()) win.showInactive();
   }
   ownsWindow(contents: WebContents): boolean { return !!this.paneForWindow(contents); }
+  /** The Session tab ID whose separate browser window has this toolbar page. */
   paneForWindow(contents: WebContents): string | undefined {
-    for (const pane of this.panes.values()) if (pane.window && !pane.window.isDestroyed() && pane.window.webContents === contents) return pane.id;
+    for (const group of this.browsers.values()) if (group.window && !group.window.isDestroyed() && group.window.webContents === contents) return group.id;
     return undefined;
   }
   focusedPane(): string | undefined {
-    for (const pane of this.panes.values()) if (pane.window && !pane.window.isDestroyed() && pane.window.isFocused()) return pane.id;
+    for (const group of this.browsers.values()) if (group.window && !group.window.isDestroyed() && group.window.isFocused()) return group.id;
     return undefined;
   }
   /** Page area reported by a separate window's toolbar renderer. */
   setWindowBounds(contents: WebContents, bounds: Bounds): void {
-    const id = this.paneForWindow(contents), pane = id ? this.panes.get(id) : undefined;
-    if (!pane?.window) throw new Error('Browser window unavailable');
+    const id = this.paneForWindow(contents), group = id ? this.browsers.get(id) : undefined;
+    if (!group?.window) throw new Error('Browser window unavailable');
     for (const key of ['x', 'y', 'width', 'height'] as const) if (!Number.isFinite(bounds[key]) || bounds[key] < 0) throw new Error('Invalid browser bounds');
-    const [width, height] = pane.window.getContentSize(), x = Math.min(width, Math.round(bounds.x)), y = Math.min(height, Math.round(bounds.y));
-    pane.slot = { x, y, width: Math.min(width - x, Math.round(bounds.width)), height: Math.min(height - y, Math.round(bounds.height)), visible: true };
+    const [width, height] = group.window.getContentSize(), x = Math.min(width, Math.round(bounds.x)), y = Math.min(height, Math.round(bounds.y));
+    group.slot = { x, y, width: Math.min(width - x, Math.round(bounds.width)), height: Math.min(height - y, Math.round(bounds.height)), visible: true };
     this.layout(this.active, this.visible);
   }
   /** The separate window's renderer sees only its own browser state, never conversation content. */
   windowSnapshot(contents: WebContents): DesktopSnapshot {
-    const id = this.paneForWindow(contents), pane = id ? this.panes.get(id) : undefined;
-    if (!pane) throw new Error('Browser window unavailable');
-    if (!pane.windowBaseline) pane.windowBaseline = this.nextWindowSnapshot(pane);
-    return pane.windowBaseline;
+    const id = this.paneForWindow(contents), group = id ? this.browsers.get(id) : undefined;
+    if (!group) throw new Error('Browser window unavailable');
+    if (!group.windowBaseline) group.windowBaseline = this.nextWindowSnapshot(group);
+    return group.windowBaseline;
   }
-  private nextWindowSnapshot(pane: Pane): DesktopSnapshot {
-    return { revision: ++pane.windowRevision, phase: 'connected', connectionState: 'online', connectionLabel: '', channels: [], threads: [], messages: [], interactions: [], canLoadOlder: false, browser: pane.state, browserMode: this.preference.mode };
+  private nextWindowSnapshot(group: SessionBrowser): DesktopSnapshot {
+    return { revision: ++group.windowRevision, phase: 'connected', connectionState: 'online', connectionLabel: '', channels: [], threads: [], messages: [], interactions: [], canLoadOlder: false, browser: group.state, browserMode: this.preference.mode };
   }
   private publishWindows(): void {
-    for (const pane of this.panes.values()) {
-      const win = pane.window;
+    for (const group of this.browsers.values()) {
+      const win = group.window;
       if (!win || win.isDestroyed()) continue;
-      if (win.getTitle() !== (pane.state.title || 'Browser')) win.setTitle(pane.state.title || 'Browser');
-      if (!pane.windowBaseline || win.webContents.isDestroyed()) continue;
-      const next = this.nextWindowSnapshot(pane);
-      win.webContents.send('desktop:snapshot', snapshotDelta(pane.windowBaseline, next)); pane.windowBaseline = next;
+      const title = group.active.state.title || BLANK_TITLE;
+      if (win.getTitle() !== title) win.setTitle(title);
+      if (!group.windowBaseline || win.webContents.isDestroyed()) continue;
+      const next = this.nextWindowSnapshot(group);
+      win.webContents.send('desktop:snapshot', snapshotDelta(group.windowBaseline, next)); group.windowBaseline = next;
     }
   }
-  state(id?: string): DesktopBrowserState | undefined { return id ? this.panes.get(id)?.state : undefined; }
-  private update(id: string, patch: Partial<DesktopBrowserState>): void {
-    const pane = this.panes.get(id); if (!pane || this.closed) return;
-    pane.state = { ...pane.state, ...patch }; this.changed();
+  state(id?: string): DesktopBrowserState | undefined { return id ? this.browsers.get(id)?.state : undefined; }
+  private update(page: Page, patch: Partial<PageState>): void {
+    if (!this.alive(page) || this.closed) return;
+    page.state = { ...page.state, ...patch }; page.group.invalidate(); this.changed();
   }
   private ask(host: string, text: string): Promise<boolean> {
     if (this.options.askPermission) return this.options.askPermission(host, text);
@@ -353,7 +395,7 @@ export class DesktopBrowserSidebar {
   private sessionFor(partition: string): SessionState {
     const existing = sessions.get(partition); if (existing) return existing;
     const session = electronSession.fromPartition(partition);
-    const state: SessionState = { session, panes: new Set(), decisions: new Map(), asking: new Map(), signingIn: new Map(), trusted: new Set(), trusting: new Map() };
+    const state: SessionState = { session, pages: new Set(), decisions: new Map(), asking: new Map(), signingIn: new Map(), trusted: new Set(), trusting: new Map() };
     sessions.set(partition, state);
     session.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome));
     const decide = (permission: string, origin: string | undefined): Promise<boolean> => {
@@ -382,14 +424,14 @@ export class DesktopBrowserSidebar {
       item.setSavePath(target);
       item.once('done', (_done, result) => {
         if (!entry || !current) return;
-        current.update(entry.pane.id, result === 'completed' ? { notice: `Saved “${basename(target)}” to Downloads.`, error: undefined } : { error: 'The download did not finish.' });
+        current.update(entry.page, result === 'completed' ? { notice: `Saved “${basename(target)}” to Downloads.`, error: undefined } : { error: 'The download did not finish.' });
       });
     });
     session.protocol.handle('hermes-preview', async request => {
       try {
         const url = new URL(request.url);
-        const pane = [...state.panes].find(item => item.document?.host === url.host), doc = pane?.document;
-        if (!pane || !doc || request.method !== 'GET' || url.username || url.password) return new Response('Preview unavailable', { status: 404 });
+        const page = [...state.pages].find(item => item.document?.host === url.host), doc = page?.document;
+        if (!page || !doc || request.method !== 'GET' || url.username || url.password) return new Response('Preview unavailable', { status: 404 });
         if (url.pathname.startsWith(PREVIEW_ASSET_PATH)) return previewAsset(url.pathname);
         const gallery = doc.gallery;
         if (gallery && url.pathname === GALLERY_PATH) {
@@ -405,7 +447,7 @@ export class DesktopBrowserSidebar {
           if (!entry) return new Response('Not found', { status: 404 });
           if (name === entry.name) {
             const file = await galleryItem(doc, gallery, item.index);
-            if (pane.document !== doc) return new Response('Preview unavailable', { status: 404 });
+            if (page.document !== doc) return new Response('Preview unavailable', { status: 404 });
             try { return file ? itemResponse(file, false, request.headers.get('range')) : unavailableResponse(); } catch { return unavailableResponse(); }
           }
         } else if (doc.file && name === doc.file.name) return itemResponse(doc.file, false, request.headers.get('range'));
@@ -418,7 +460,7 @@ export class DesktopBrowserSidebar {
           }
           let result: PreviewItem | undefined;
           try { result = await pending; } finally { doc.pending.delete(name); }
-          if (pane.document !== doc || doc.closed) { release(result); return new Response('Preview unavailable', { status: 404 }); }
+          if (page.document !== doc || doc.closed) { release(result); return new Response('Preview unavailable', { status: 404 }); }
           if (result && !doc.resources.has(name)) {
             if (doc.size + memoryBytes(result) > 30 * 1024 * 1024) { release(result); return new Response('Preview too large', { status: 413 }); }
             doc.size += memoryBytes(result); doc.resources.set(name, result);
@@ -430,37 +472,79 @@ export class DesktopBrowserSidebar {
     });
     return state;
   }
-  private create(id: string): Pane {
-    const existing = this.panes.get(id); if (existing) return existing;
+  /** The Session's browser, with one blank tab when it is new. */
+  private ensure(id: string): SessionBrowser {
+    const existing = this.browsers.get(id); if (existing) return existing;
     if (this.closed) throw new Error('Browser is closed');
-    const partition = this.options.partitionFor?.(id) ?? browserPartition(undefined, undefined), shared = this.sessionFor(partition);
-    const view = new WebContentsView({ webPreferences: { session: shared.session, ...(this.options.preload ? { preload: this.options.preload } : {}), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false } });
-    const pane: Pane = { id, view, partition, state: { open: true, url: '', title: 'Browser', loading: false, canGoBack: false, canGoForward: false }, generation: 0, previewRequest: 0, ledger: new InputLedger(), resume: new Set(), requests: new Map(), windowRevision: 0 };
-    this.panes.set(id, pane); shared.panes.add(pane); addPageView(this.window, view); view.setVisible(false);
-    const contents = view.webContents;
-    byContents.set(contents.id, { owner: this, pane });
+    const group = new SessionBrowser(id, this.options.partitionFor?.(id) ?? browserPartition(undefined, undefined));
+    this.browsers.set(id, group);
+    this.addPage(group, { activate: true });
+    if (this.preference.mode === 'window') this.openWindow(group);
+    return group;
+  }
+  /** Security settings of every tab page. New tabs that a page opens get the same settings. */
+  private pageWebPreferences(): Electron.WebPreferences {
+    return { ...(this.options.preload ? { preload: this.options.preload } : {}), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false };
+  }
+  /**
+   * Adds a tab: after `after` (else at the end). `view` adopts a page that a tab opened (it keeps its opener).
+   * Undefined when the browser already has MAX_BROWSER_TABS tabs.
+   */
+  private addPage(group: SessionBrowser, options: { after?: Page; activate: boolean; view?: WebContentsView }): Page | undefined {
+    if (this.closed || group.pages.length >= MAX_BROWSER_TABS) return undefined;
+    const shared = this.sessionFor(group.partition);
+    const view = options.view ?? new WebContentsView({ webPreferences: { session: shared.session, ...this.pageWebPreferences() } });
+    const page: Page = { id: randomUUID().slice(0, 8), group, view, state: { open: true, url: '', title: BLANK_TITLE, loading: false, canGoBack: false, canGoForward: false }, preview: false, generation: 0, previewRequest: 0, ledger: new InputLedger(), resume: new Set(), requests: new Map() };
+    const index = options.after ? group.pages.indexOf(options.after) : -1;
+    if (index >= 0) group.pages.splice(index + 1, 0, page); else group.pages.push(page);
+    if (options.activate || !group.active) group.active = page;
+    shared.pages.add(page); group.invalidate();
+    const inWindow = !!group.window && !group.window.isDestroyed(), area = inWindow ? group.slot : this.bounds;
+    if (inWindow) group.window!.contentView.addChildView(view); else addPageView(this.window, view);
+    // Size before hiding: a view hidden before its first size keeps a 0×0 page until it is shown,
+    // so a background tab would have no layout for Hermes to read.
+    view.setBounds(area && area.width > 0 && area.height > 0 ? area : { x: 0, y: 0, ...BACKGROUND_SIZE });
+    view.setVisible(false);
+    this.wire(page, shared);
+    this.layout(this.active, this.visible); this.changed();
+    return page;
+  }
+  private wire(page: Page, shared: SessionState): void {
+    const { group, view } = page, contents = view.webContents;
+    byContents.set(contents.id, { owner: this, page });
     // In a separate window, workspace shortcuts (Cmd+W closes a tab, Ctrl+Tab, ...) do not apply.
-    this.shortcuts?.(contents, () => !!pane.window);
-    contents.on('before-input-event', (event, input) => this.windowShortcut(pane, event, input));
-    if (this.preference.mode === 'window') this.openWindow(pane);
+    this.shortcuts?.(contents, () => !!group.window);
+    contents.on('before-input-event', (event, input) => this.windowShortcut(group, event, input));
     contents.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome));
     const allowed = (value: string) => {
       if (navigable(value)) return true;
-      try { const url = new URL(value); return url.protocol === 'hermes-preview:' && url.host === pane.document?.host && !url.username && !url.password; } catch { return false; }
+      try { const url = new URL(value); return url.protocol === 'hermes-preview:' && url.host === page.document?.host && !url.username && !url.password; } catch { return false; }
     };
     contents.on('will-attach-webview', event => event.preventDefault());
-    contents.on('login', (event, details, info, callback) => this.signIn(shared, () => this.host(pane), event, details.url, info, callback));
-    contents.on('certificate-error', (event, url, _error, certificate, callback, isMainFrame) => this.trustCertificate(shared, () => this.host(pane), event, url, certificate, callback, isMainFrame));
+    contents.on('login', (event, details, info, callback) => this.signIn(shared, () => this.host(group), event, details.url, info, callback));
+    contents.on('certificate-error', (event, url, _error, certificate, callback, isMainFrame) => this.trustCertificate(shared, () => this.host(group), event, url, certificate, callback, isMainFrame));
     contents.on('will-frame-navigate', event => { if (!allowed(event.url) && !(!event.isMainFrame && event.url.startsWith(`${pdfExtension}/`))) event.preventDefault(); });
     contents.on('will-redirect', (event, url) => { if (!allowed(url)) event.preventDefault(); });
     contents.setWindowOpenHandler(({ url, disposition }) => {
       if (!allowed(url) || url === 'about:blank') return { action: 'deny' };
       // Cmd+click on a page link: the system browser, as in the app's own pages.
       if (opensInSystemBrowser(disposition)) { if (isSystemBrowserUrl(url)) void shell.openExternal(url); return { action: 'deny' }; }
-      // Sign-in popups need a real window with an opener; ordinary new-tab links stay in this pane.
-      if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { parent: this.host(pane), width: 520, height: 720, autoHideMenuBar: true,
+      // Sign-in popups need a real window with an opener.
+      if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { parent: this.host(group), width: 520, height: 720, autoHideMenuBar: true,
         webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false } } };
-      void this.navigate(id, url); return { action: 'deny' };
+      // A preview's own links, and any link when the browser has no room for a tab: this tab.
+      if (!navigable(url) || !this.alive(page) || group.pages.length >= MAX_BROWSER_TABS) { void this.navigate(page, url); return { action: 'deny' }; }
+      // New-tab links (target=_blank, window.open without features): a new tab next to this one. It keeps its opener.
+      return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: this.pageWebPreferences() },
+        createWindow: options => {
+          const adopted = new WebContentsView({ webContents: (options as { webContents?: WebContents }).webContents, webPreferences: options.webPreferences });
+          const working = page.control === 'agent';
+          // A new tab comes to the front when its opener is in front; Hermes follows a tab that its own click opened.
+          const child = this.addPage(group, { after: page, activate: group.active === page, view: adopted });
+          // Hermes keeps control of the new tab until it goes idle, so its next action lands there.
+          if (child && working) { group.agent = child; this.setControl(child, 'agent'); this.release(child); }
+          return adopted.webContents;
+        } };
     });
     contents.on('did-create-window', child => {
       child.webContents.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome));
@@ -471,60 +555,112 @@ export class DesktopBrowserSidebar {
       child.webContents.on('will-frame-navigate', event => { if (!navigable(event.url) && event.isMainFrame) event.preventDefault(); });
     });
     // Any real press or key from the user while Hermes works on the page is a takeover.
-    contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown' && !pane.ledger.consume('key')) this.userInput(pane); });
+    contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown' && !page.ledger.consume('key')) this.userInput(page); });
     (contents as unknown as NodeJS.EventEmitter).on('before-mouse-event', (_event: unknown, mouse: { type: string; x: number; y: number }) => {
-      if (mouse.type === 'mouseDown' && !pane.ledger.consume('mouse', mouse.x, mouse.y)) this.userInput(pane);
+      if (mouse.type === 'mouseDown' && !page.ledger.consume('mouse', mouse.x, mouse.y)) this.userInput(page);
     });
-    const navigation = () => this.update(id, { url: /^https?:/.test(contents.getURL()) ? contents.getURL() : '', canGoBack: contents.navigationHistory.canGoBack(), canGoForward: contents.navigationHistory.canGoForward() });
-    contents.on('did-start-loading', () => this.update(id, { loading: true, error: undefined, notice: undefined }));
-    contents.on('did-stop-loading', () => { this.update(id, { loading: false }); navigation(); });
+    const navigation = () => this.update(page, { url: /^https?:/.test(contents.getURL()) ? contents.getURL() : '', canGoBack: contents.navigationHistory.canGoBack(), canGoForward: contents.navigationHistory.canGoForward() });
+    contents.on('did-start-loading', () => this.update(page, { loading: true, error: undefined, notice: undefined }));
+    contents.on('did-stop-loading', () => { this.update(page, { loading: false }); navigation(); });
     contents.on('did-navigate', navigation); contents.on('did-navigate-in-page', navigation);
-    contents.on('page-title-updated', (_event, title) => this.update(id, { title: title.slice(0, 200) || 'Browser' }));
-    contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => { if (isMainFrame && code !== -3) this.update(id, { loading: false, error: failure(code) }); });
-    contents.on('render-process-gone', () => { this.failRequests(pane, 'The page stopped.'); this.update(id, { loading: false, error: 'The browser stopped. Reload to open this page again.' }); });
-    this.changed(); return pane;
+    contents.on('page-title-updated', (_event, title) => this.update(page, { title: title.slice(0, 200) || BLANK_TITLE }));
+    contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => { if (isMainFrame && code !== -3) this.update(page, { loading: false, error: failure(code) }); });
+    contents.on('render-process-gone', () => { this.failRequests(page, 'The page stopped.'); this.update(page, { loading: false, error: 'The browser stopped. Reload to open this page again.' }); });
+  }
+  private select(group: SessionBrowser, page: Page): void {
+    if (group.active === page || !group.pages.includes(page)) return;
+    group.active = page; group.invalidate();
+    this.layout(this.active, this.visible); this.changed();
+  }
+  /** A tab for a link from the conversation: the front tab when it is blank, else a new tab after it. */
+  private freshPage(group: SessionBrowser): Page | undefined {
+    if (isBlank(group.active)) return group.active;
+    const page = this.addPage(group, { after: group.active, activate: true });
+    if (!page) this.update(group.active, { notice: undefined, error: TAB_LIMIT_TEXT });
+    return page;
+  }
+  /** Tab strip actions: new tab, show a tab, close a tab, next / previous tab. */
+  tab(id: string, action: BrowserTabAction, tabId?: string): void {
+    const group = this.browsers.get(id); if (!group) return;
+    if (action === 'new') {
+      const page = this.addPage(group, { activate: true });
+      if (!page) { this.update(group.active, { notice: undefined, error: TAB_LIMIT_TEXT }); return; }
+      this.reveal(id); void this.navigate(page, 'about:blank'); return;
+    }
+    if (action === 'next' || action === 'previous') {
+      const index = group.pages.indexOf(group.active), step = action === 'next' ? 1 : -1;
+      this.select(group, group.pages[(index + step + group.pages.length) % group.pages.length]); return;
+    }
+    const page = group.pages.find(item => item.id === tabId);
+    if (!page) throw new Error('Browser tab unavailable');
+    if (action === 'select') this.select(group, page);
+    else if (action === 'close') this.removePage(page);
   }
   startPreview(id: string): { current: () => boolean; failed: () => void } {
-    const pane = this.create(id), request = ++pane.previewRequest;
-    const current = () => this.panes.get(id) === pane && pane.previewRequest === request;
-    this.update(id, { loading: true, title: 'Loading attachment…', error: undefined });
-    return { current, failed: () => { if (current()) this.update(id, { loading: false, error: 'The attachment could not be previewed. Try Save or Open externally.' }); } };
+    const group = this.ensure(id);
+    // Previews share one tab: the tab that shows a preview, else a blank or new tab.
+    const page = group.pages.find(item => item.preview) ?? this.freshPage(group);
+    if (!page) return { current: () => false, failed: () => {} };
+    page.preview = true; this.select(group, page);
+    const request = ++page.previewRequest;
+    const current = () => this.alive(page) && page.preview && page.previewRequest === request;
+    this.update(page, { loading: true, title: 'Loading attachment…', error: undefined });
+    return { current, failed: () => { if (current()) this.update(page, { loading: false, error: 'The attachment could not be previewed. Try Save or Open externally.' }); } };
   }
-  async open(id: string, url?: string): Promise<void> { if (url !== undefined) browserUrl(url); this.create(id); this.reveal(id); await this.navigate(id, url === undefined ? 'about:blank' : browserUrl(url)); }
-  private async navigate(id: string, url: string, retainPreview = false): Promise<void> {
-    const pane = this.panes.get(id); if (!pane) return;
-    if (!retainPreview) pane.previewRequest++;
-    const generation = ++pane.generation;
-    this.update(id, { error: undefined, title: url === 'about:blank' ? 'Browser' : pane.state.title });
-    try { await pane.view.webContents.loadURL(url); }
-    catch (error) { if (this.panes.get(id) === pane && pane.generation === generation) this.update(id, { loading: false, error: failure((error as { errno?: number }).errno) }); }
+  /** The tab for a preview: the one startPreview chose. */
+  private previewPage(id: string): Page {
+    const group = this.ensure(id), page = group.pages.find(item => item.preview) ?? this.freshPage(group);
+    if (!page) throw new Error(TAB_LIMIT_TEXT);
+    page.preview = true; this.select(group, page); return page;
+  }
+  /**
+   * Opens an address. Without `newTab` (the address field, Hermes), in the front tab.
+   * With `newTab` (links from the conversation), in a new tab, or in the front tab when it is blank.
+   */
+  async open(id: string, url?: string, options: { newTab?: boolean } = {}): Promise<void> {
+    if (url !== undefined) browserUrl(url);
+    const existed = this.browsers.has(id), group = this.ensure(id);
+    this.reveal(id);
+    if (url === undefined) { if (!existed) await this.navigate(group.active, 'about:blank'); return; }
+    const page = options.newTab ? this.freshPage(group) : group.active;
+    if (page) await this.navigate(page, browserUrl(url));
+  }
+  private async navigate(page: Page, url: string, retainPreview = false): Promise<void> {
+    if (!this.alive(page)) return;
+    if (!retainPreview) { page.previewRequest++; page.preview = false; }
+    const generation = ++page.generation;
+    this.update(page, { error: undefined, title: url === 'about:blank' ? BLANK_TITLE : page.state.title });
+    try { await page.view.webContents.loadURL(url); }
+    catch (error) { if (this.alive(page) && page.generation === generation) this.update(page, { loading: false, error: failure((error as { errno?: number }).errno) }); }
   }
   /** One file. A MediaFile belongs to the preview from here on: closing or replacing the preview disposes it. */
   async document(id: string, file: PreviewItem, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
     try { if (!(file instanceof MediaFile)) previewResponse(file); /* Validate before allocating the browser. */ } catch (error) { release(file); throw error; }
     if (this.closed) { release(file); throw new Error('Browser is closed'); }
-    const pane = this.create(id);
-    closePreview(pane.document);
-    pane.document = { host: randomUUID(), file, resolve, resources: new Map(), pending: new Map(), size: memoryBytes(file) };
-    this.update(id, { title: file.name, url: '', error: undefined });
-    await this.navigate(id, `hermes-preview://${pane.document.host}/${encodeURIComponent(file.name)}`, true);
+    let page: Page;
+    try { page = this.previewPage(id); } catch (error) { release(file); throw error; }
+    closePreview(page.document);
+    page.document = { host: randomUUID(), file, resolve, resources: new Map(), pending: new Map(), size: memoryBytes(file) };
+    this.update(page, { title: file.name, url: '', error: undefined });
+    await this.navigate(page, `hermes-preview://${page.document.host}/${encodeURIComponent(file.name)}`, true);
   }
   /** Several attachments side by side; `load` downloads one when its slide comes near. */
   async gallery(id: string, entries: readonly GalleryEntry[], start: number, load: (index: number) => Promise<PreviewItem | undefined>, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
     if (!entries.length || !entries[start]) throw new Error('Nothing to preview.');
-    const pane = this.create(id);
-    closePreview(pane.document);
-    pane.document = { host: randomUUID(), gallery: { entries: [...entries], start, load, cache: new Map(), pending: new Map(), bytes: 0 }, resolve, resources: new Map(), pending: new Map(), size: 0 };
-    this.update(id, { title: entries[start].name, url: '', error: undefined });
-    await this.navigate(id, `hermes-preview://${pane.document.host}${GALLERY_PATH}`, true);
+    const page = this.previewPage(id);
+    closePreview(page.document);
+    page.document = { host: randomUUID(), gallery: { entries: [...entries], start, load, cache: new Map(), pending: new Map(), bytes: 0 }, resolve, resources: new Map(), pending: new Map(), size: 0 };
+    this.update(page, { title: entries[start].name, url: '', error: undefined });
+    await this.navigate(page, `hermes-preview://${page.document.host}${GALLERY_PATH}`, true);
   }
+  /** Toolbar actions on the front tab. `close` closes the whole browser with all its tabs. */
   action(id: string, action: 'back' | 'forward' | 'reload' | 'stop' | 'close'): void {
-    const pane = this.panes.get(id); if (!pane) return;
-    const contents = pane.view.webContents;
-    pane.previewRequest++;
+    const group = this.browsers.get(id); if (!group) return;
     if (action === 'close') { this.remove(id); this.changed(); return; }
+    const page = group.active, contents = page.view.webContents;
+    page.previewRequest++;
     if (action === 'reload') contents.reload();
-    if (action === 'stop') { contents.stop(); this.update(id, { loading: false }); }
+    if (action === 'stop') { contents.stop(); this.update(page, { loading: false }); }
     if (action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
     if (action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
   }
@@ -538,63 +674,88 @@ export class DesktopBrowserSidebar {
   layout(active: string | undefined, visible: boolean): void {
     this.active = active; this.visible = visible;
     const usable = this.bounds.width > 0 && this.bounds.height > 0;
-    for (const [id, pane] of this.panes) {
-      if (pane.window && !pane.window.isDestroyed()) {
-        // A separate window shows its page whenever the window is open; Agent work keeps a real size before the slot is known.
-        const slot = pane.slot && pane.slot.width > 0 && pane.slot.height > 0 ? pane.slot : undefined;
-        pane.view.setBounds(slot ?? { x: 0, y: 0, ...BACKGROUND_SIZE }); pane.view.setVisible(!!slot); pane.view.webContents.setAudioMuted(false);
-        continue;
+    for (const [id, group] of this.browsers) {
+      const shown = id === active && visible && this.bounds.visible && usable;
+      for (const page of group.pages) {
+        const front = page === group.active;
+        if (group.window && !group.window.isDestroyed()) {
+          // A separate window shows its front tab whenever the window is open; Agent work keeps a real size before the slot is known.
+          const slot = group.slot && group.slot.width > 0 && group.slot.height > 0 ? group.slot : undefined;
+          page.view.setBounds(slot ?? { x: 0, y: 0, ...BACKGROUND_SIZE }); page.view.setVisible(!!slot && front); page.view.webContents.setAudioMuted(false);
+          continue;
+        }
+        const show = shown && front;
+        // A page Hermes works on in the background keeps a real size, so layout and screenshots stay meaningful.
+        page.view.setBounds(show || usable || !page.control ? this.bounds : { x: 0, y: 0, ...BACKGROUND_SIZE });
+        // Tabs behind the front tab keep playing sound while their browser shows, as in other browsers.
+        page.view.setVisible(show); page.view.webContents.setAudioMuted(!shown);
       }
-      const show = id === active && visible && this.bounds.visible && usable;
-      // A page Hermes works on in the background keeps a real size, so layout and screenshots stay meaningful.
-      pane.view.setBounds(show || usable || !pane.control ? this.bounds : { x: 0, y: 0, ...BACKGROUND_SIZE });
-      pane.view.setVisible(show); pane.view.webContents.setAudioMuted(!show);
     }
   }
-  remove(id: string): void {
-    const pane = this.panes.get(id); if (!pane) return;
-    this.panes.delete(id); closePreview(pane.document); pane.document = undefined; sessions.get(pane.partition)?.panes.delete(pane);
-    this.endControl(pane); this.failRequests(pane, 'The browser closed.');
-    this.closeWindow(pane, false);
-    if (!this.window.isDestroyed()) this.window.contentView.removeChildView(pane.view);
-    if (!pane.view.webContents.isDestroyed()) {
-      byContents.delete(pane.view.webContents.id);
+  /** Closes one tab. The last tab closes the browser. */
+  private removePage(page: Page): void {
+    const group = page.group;
+    if (!this.alive(page)) return;
+    if (group.pages.length === 1) { this.remove(group.id); this.changed(); return; }
+    const index = group.pages.indexOf(page);
+    group.pages.splice(index, 1);
+    if (group.active === page) group.active = group.pages[Math.min(index, group.pages.length - 1)];
+    if (group.agent === page) group.agent = undefined;
+    this.disposePage(page); group.invalidate();
+    this.layout(this.active, this.visible); this.changed();
+  }
+  private disposePage(page: Page): void {
+    const group = page.group;
+    closePreview(page.document); page.document = undefined; sessions.get(group.partition)?.pages.delete(page);
+    this.endControl(page); this.failRequests(page, 'The browser closed.');
+    if (group.window && !group.window.isDestroyed()) group.window.contentView.removeChildView(page.view);
+    if (!this.window.isDestroyed()) this.window.contentView.removeChildView(page.view);
+    if (!page.view.webContents.isDestroyed()) {
+      byContents.delete(page.view.webContents.id);
       // Logins persist per Project: closing a page never clears the partition.
-      pane.view.webContents.close({ waitForBeforeUnload: false });
+      page.view.webContents.close({ waitForBeforeUnload: false });
     }
   }
-  dispose(): void { this.closed = true; if (this.saveTimer) this.savePreference(); for (const id of [...this.panes.keys()]) this.remove(id); if (owner === this) owner = undefined; }
+  /** Closes a Session's browser with all its tabs. */
+  remove(id: string): void {
+    const group = this.browsers.get(id); if (!group) return;
+    this.browsers.delete(id);
+    const pages = [...group.pages];
+    for (const page of pages) this.disposePage(page);
+    this.closeWindow(group, false);
+  }
+  dispose(): void { this.closed = true; if (this.saveTimer) this.savePreference(); for (const id of [...this.browsers.keys()]) this.remove(id); if (owner === this) owner = undefined; }
 
   // -- Agent control ("your browser") ---------------------------------------------------------
 
-  /** Stop / Let Hermes continue / Done, from the sidebar buttons. */
+  /** Stop / Let Hermes continue / Done, from the toolbar buttons of the front tab. */
   control(id: string, action: 'stop' | 'resume' | 'done'): void {
-    const pane = this.panes.get(id); if (!pane) return;
+    const pane = this.browsers.get(id)?.active; if (!pane) return;
     if (action === 'stop' && pane.control === 'agent') this.userInput(pane);
     else if (action === 'resume' && pane.control === 'user') { this.setControl(pane, undefined); for (const resume of [...pane.resume]) resume(); }
     else if (action === 'done' && pane.control === 'waiting') pane.handoff?.();
   }
-  private setControl(pane: Pane, control: BrowserControlState | undefined, message?: string): void {
+  private setControl(pane: Page, control: BrowserControlState | undefined, message?: string): void {
     pane.control = control;
     if (control !== 'agent' && pane.idle) { clearTimeout(pane.idle); pane.idle = undefined; }
     if (!pane.view.webContents.isDestroyed()) pane.view.webContents.setBackgroundThrottling(!control);
-    this.update(pane.id, { control, controlMessage: control === 'waiting' ? message || CONTROL_TEXT.waitingDefault : control ? CONTROL_TEXT[control] : undefined });
+    this.update(pane, { control, controlMessage: control === 'waiting' ? message || CONTROL_TEXT.waitingDefault : control ? CONTROL_TEXT[control] : undefined });
     this.layout(this.active, this.visible);
   }
-  private userInput(pane: Pane): void {
+  private userInput(pane: Page): void {
     if (pane.control !== 'agent') return;
     pane.action?.abort();
     this.setControl(pane, 'user');
   }
-  private endControl(pane: Pane): void {
+  private endControl(pane: Page): void {
     pane.action?.abort(); pane.handoff?.();
     for (const resume of [...pane.resume]) resume();
     if (pane.idle) clearTimeout(pane.idle);
   }
-  private failRequests(pane: Pane, message: string): void {
+  private failRequests(pane: Page, message: string): void {
     for (const [key, request] of pane.requests) { clearTimeout(request.timer); request.reject(new BrowserControlError('not_ready', message)); pane.requests.delete(key); }
   }
-  private request<T>(pane: Pane, op: string, args: Record<string, unknown> = {}, timeout = 8000): Promise<T> {
+  private request<T>(pane: Page, op: string, args: Record<string, unknown> = {}, timeout = 8000): Promise<T> {
     const contents = pane.view.webContents;
     if (contents.isDestroyed()) return Promise.reject(new BrowserControlError('not_ready', 'The browser closed.'));
     const id = randomUUID();
@@ -604,7 +765,7 @@ export class DesktopBrowserSidebar {
       contents.send('hermes-browser:request', { id, op, args });
     });
   }
-  private async wait(pane: Pane, signal: AbortSignal, register: (done: () => void) => () => void, timeout: number): Promise<boolean> {
+  private async wait(pane: Page, signal: AbortSignal, register: (done: () => void) => () => void, timeout: number): Promise<boolean> {
     return new Promise<boolean>(resolve => {
       let finished = false;
       const finish = (value: boolean) => { if (finished) return; finished = true; clearTimeout(timer); signal.removeEventListener('abort', abort); unregister(); resolve(value); };
@@ -614,7 +775,7 @@ export class DesktopBrowserSidebar {
       if (signal.aborted) abort();
     });
   }
-  private async claim(pane: Pane, signal: AbortSignal): Promise<void> {
+  private async claim(pane: Page, signal: AbortSignal): Promise<void> {
     if (pane.control === 'waiting') throw new BrowserControlError('user_control', 'The user is finishing something on this page.');
     if (pane.control === 'user') {
       const resumed = await this.wait(pane, signal, done => { pane.resume.add(done); return () => pane.resume.delete(done); }, TAKEOVER_WAIT_MS);
@@ -624,23 +785,23 @@ export class DesktopBrowserSidebar {
     if (pane.idle) { clearTimeout(pane.idle); pane.idle = undefined; }
     if (pane.control !== 'agent') this.setControl(pane, 'agent');
   }
-  private release(pane: Pane): void {
+  private release(pane: Page): void {
     if (pane.control !== 'agent') return;
     if (pane.idle) clearTimeout(pane.idle);
-    pane.idle = setTimeout(() => { pane.idle = undefined; if (pane.control === 'agent' && this.panes.get(pane.id) === pane) this.setControl(pane, undefined); }, AGENT_IDLE_MS);
+    pane.idle = setTimeout(() => { pane.idle = undefined; if (pane.control === 'agent' && this.alive(pane)) this.setControl(pane, undefined); }, AGENT_IDLE_MS);
   }
-  private checkpoint(pane: Pane, signal: AbortSignal): void {
+  private checkpoint(pane: Page, signal: AbortSignal): void {
     if (signal.aborted) throw new BrowserControlError(pane.control === 'user' ? 'user_control' : 'cancelled', 'Stopped.');
     if (pane.control !== 'agent') throw new BrowserControlError('user_control', 'The user took over the browser.');
   }
-  private click(pane: Pane, x: number, y: number): void {
+  private click(pane: Page, x: number, y: number): void {
     const contents = pane.view.webContents;
     pane.ledger.note('mouse', x, y);
     contents.sendInputEvent({ type: 'mouseMove', x, y });
     contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
     contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
   }
-  private key(pane: Pane, code: string, char?: string): void {
+  private key(pane: Page, code: string, char?: string): void {
     const contents = pane.view.webContents;
     pane.ledger.note('key');
     contents.sendInputEvent({ type: 'keyDown', keyCode: code });
@@ -648,7 +809,7 @@ export class DesktopBrowserSidebar {
     contents.sendInputEvent({ type: 'keyUp', keyCode: code });
   }
   /** Waits for a navigation that the last input may have started, then for it to finish. */
-  private async settle(pane: Pane, signal: AbortSignal, window = 600, maximum = 15_000): Promise<void> {
+  private async settle(pane: Page, signal: AbortSignal, window = 600, maximum = 15_000): Promise<void> {
     const contents = pane.view.webContents, start = Date.now();
     while (Date.now() - start < maximum && !signal.aborted && !contents.isDestroyed()) {
       if (!contents.isLoading() && Date.now() - start >= window) break;
@@ -656,14 +817,19 @@ export class DesktopBrowserSidebar {
     }
     await sleep(150);
   }
-  private page(pane: Pane): { url: string; title: string } {
+  private pageInfo(pane: Page): { url: string; title: string } {
     const contents = pane.view.webContents;
     return { url: contents.isDestroyed() ? '' : contents.getURL(), title: contents.isDestroyed() ? '' : contents.getTitle() };
   }
 
-  /** Executes one Agent action on the tab's browser with native input only. */
+  /**
+   * Executes one Agent action on the Session's browser with native input only.
+   * Hermes works on the front tab. While it holds control, it stays on its tab, also when the user shows another tab.
+   */
   async command(id: string, action: BrowserAction, args: Readonly<Record<string, unknown>>, signal: AbortSignal, timeoutMs: number): Promise<Record<string, unknown>> {
-    const pane = this.create(id);
+    const group = this.ensure(id), held = group.agent;
+    const pane = held && held.control && this.alive(held) ? held : group.active;
+    group.agent = pane;
     await this.claim(pane, signal);
     const local = new AbortController(), abort = () => local.abort();
     signal.addEventListener('abort', abort, { once: true }); pane.action = local;
@@ -680,15 +846,15 @@ export class DesktopBrowserSidebar {
       this.release(pane);
     }
   }
-  private async perform(pane: Pane, action: BrowserAction, args: Readonly<Record<string, unknown>>, stop: AbortSignal): Promise<Record<string, unknown>> {
+  private async perform(pane: Page, action: BrowserAction, args: Readonly<Record<string, unknown>>, stop: AbortSignal): Promise<Record<string, unknown>> {
     const contents = pane.view.webContents;
     switch (action) {
       case 'navigate': {
         let url: string;
         try { url = browserUrl(String(args.url ?? '')); } catch { throw new BrowserControlError('invalid', 'Use an HTTP or HTTPS address.'); }
-        await this.navigate(pane.id, url); this.checkpoint(pane, stop);
+        await this.navigate(pane, url); this.checkpoint(pane, stop);
         await this.settle(pane, stop, 0);
-        return { ...this.page(pane), loading: contents.isLoading(), ...(pane.state.error ? { error: pane.state.error } : {}) };
+        return { ...this.pageInfo(pane), loading: contents.isLoading(), ...(pane.state.error ? { error: pane.state.error } : {}) };
       }
       case 'snapshot': return await this.request<Record<string, unknown>>(pane, 'snapshot');
       case 'click': {
@@ -698,7 +864,10 @@ export class DesktopBrowserSidebar {
         await sleep(80); this.click(pane, target.x, target.y);
         const before = contents.getURL();
         await this.settle(pane, stop);
-        return { clicked: `${target.role} "${target.label}"`, ...this.page(pane), navigated: contents.getURL() !== before };
+        // The click opened a new tab: Hermes continues there.
+        const opened = pane.group.agent !== pane && pane.group.agent && this.alive(pane.group.agent) ? pane.group.agent : undefined;
+        if (opened) { await this.settle(opened, stop, 0); return { clicked: `${target.role} "${target.label}"`, ...this.pageInfo(opened), navigated: false, new_tab: true, tabs: pane.group.pages.length }; }
+        return { clicked: `${target.role} "${target.label}"`, ...this.pageInfo(pane), navigated: contents.getURL() !== before };
       }
       case 'type': {
         const text = String(args.text ?? '');
@@ -717,13 +886,13 @@ export class DesktopBrowserSidebar {
         this.checkpoint(pane, stop);
         const typed = await this.request<{ length: number; preview: string; password: boolean }>(pane, 'value', { ref: args.ref });
         if (args.submit === true) { await sleep(60); this.key(pane, 'Enter', '\r'); await this.settle(pane, stop); }
-        return { typed: true, length: typed.length, ...(typed.password ? {} : { value: typed.preview }), submitted: args.submit === true, ...this.page(pane) };
+        return { typed: true, length: typed.length, ...(typed.password ? {} : { value: typed.preview }), submitted: args.submit === true, ...this.pageInfo(pane) };
       }
       case 'press': {
         const key = keyFor(String(args.key ?? ''));
         if (!key) throw new BrowserControlError('invalid', 'Use Enter, Escape, Tab, Backspace, Delete, an arrow key, PageUp, PageDown, Home, End or Space.');
         this.key(pane, key.code, key.char); await this.settle(pane, stop, 300);
-        return { pressed: key.code, ...this.page(pane) };
+        return { pressed: key.code, ...this.pageInfo(pane) };
       }
       case 'scroll': {
         const before = await this.request<{ scrollY: number; viewportHeight: number; viewportWidth: number }>(pane, 'scroll');
@@ -737,7 +906,7 @@ export class DesktopBrowserSidebar {
       case 'back': {
         if (!contents.navigationHistory.canGoBack()) throw new BrowserControlError('no_history', 'There is no previous page.');
         contents.navigationHistory.goBack(); await this.settle(pane, stop, 0);
-        return this.page(pane);
+        return this.pageInfo(pane);
       }
       case 'screenshot': {
         this.layout(this.active, this.visible);
@@ -746,20 +915,22 @@ export class DesktopBrowserSidebar {
         const size = image.getSize();
         if (size.width > 1280) image = image.resize({ width: 1280, quality: 'good' });
         const final = image.getSize();
-        return { jpeg_base64: image.toJPEG(72).toString('base64'), width: final.width, height: final.height, ...this.page(pane) };
+        return { jpeg_base64: image.toJPEG(72).toString('base64'), width: final.width, height: final.height, ...this.pageInfo(pane) };
       }
       default: throw new BrowserControlError('invalid', 'Unsupported browser action.');
     }
   }
-  private async handoff(pane: Pane, message: string, stop: AbortSignal, timeoutMs: number): Promise<Record<string, unknown>> {
+  private async handoff(pane: Page, message: string, stop: AbortSignal, timeoutMs: number): Promise<Record<string, unknown>> {
     this.setControl(pane, 'waiting', message.slice(0, 300));
-    const attention = this.host(pane);
+    // The user must see the page Hermes hands over.
+    this.select(pane.group, pane);
+    const attention = this.host(pane.group);
     if (!attention.isDestroyed() && !attention.isFocused()) { attention.flashFrame(true); app.dock?.bounce('informational'); }
     try {
       const done = await this.wait(pane, stop, finish => { pane.handoff = finish; return () => { if (pane.handoff === finish) pane.handoff = undefined; }; }, Math.max(1000, timeoutMs - 2000));
       if (stop.aborted) throw new BrowserControlError('cancelled', 'Stopped.');
       if (!done) throw new BrowserControlError('handoff_timeout', 'The user has not finished yet. Ask in chat whether they still need time.');
-      return { done: true, ...this.page(pane) };
+      return { done: true, ...this.pageInfo(pane) };
     } finally {
       if (!attention.isDestroyed()) attention.flashFrame(false);
       if (pane.control === 'waiting') this.setControl(pane, undefined);

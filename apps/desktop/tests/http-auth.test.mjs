@@ -60,7 +60,7 @@ async function sheet(){await until(async()=>{const s=sheets()[0];return s&&s.isV
  await until(()=>evaluate(shell,'!!document.querySelector(".native-workspace")'),'workspace');
  await evaluate(shell,'window.hermesDesktop.selectThread('+JSON.stringify(a)+')');const tab=[...tabsForTest().tabs.values()][0],browser=sidebarForTest();
  // 1. Cancel: the page shows the server's 401 page.
- void browser.open(tab.id,base+'/private/one');let s=await sheet();const web=browser.panes.get(tab.id).view.webContents;
+ void browser.open(tab.id,base+'/private/one');let s=await sheet();const web=browser.browsers.get(tab.id).view.webContents;
  assert.equal(s.getParentWindow(),window,'sheet is attached to the window that shows the page');
  const text=await evaluate(s.webContents,'document.querySelector("#message").textContent+"|"+document.querySelector("#warning").hidden+"|"+document.body.innerHTML.includes("Router")+"|"+typeof window.hermesDesktop+"|"+typeof require');
  assert.equal(text,'127.0.0.1:'+server.address().port+' requires a username and password.|false|false|undefined|undefined');

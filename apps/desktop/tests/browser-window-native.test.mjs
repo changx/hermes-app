@@ -36,8 +36,8 @@ const prefs=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'user-data','brow
  const browser=sidebarForTest(),manager=tabsForTest();
  await evaluate(shell,'window.hermesDesktop.selectThread('+JSON.stringify(a)+')');await until(()=>manager.tabs.size===1,'session A tab');const tabA=[...manager.tabs.values()][0];
  // Built-in sidebar first, with history and live page state.
- await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/first')+')');await until(()=>browser.panes.has(tabA.id),'pane A');
- const paneA=browser.panes.get(tabA.id),webA=paneA.view.webContents;await until(()=>evaluate(webA,'!!document.querySelector("#page")'),'first page');
+ await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/first')+')');await until(()=>browser.browsers.has(tabA.id),'pane A');
+ const paneA=browser.browsers.get(tabA.id),webA=paneA.view.webContents;await until(()=>evaluate(webA,'!!document.querySelector("#page")'),'first page');
  await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/second')+')');await until(()=>webA.getURL()===base+'/second'&&!webA.isLoading(),'second page');
  await evaluate(webA,'document.documentElement.dataset.kept="yes";document.querySelector("#field").value="typed"');
  await until(()=>evaluate(shell,'!!document.querySelector(".browser-sidebar .browser-mode-toggle[aria-label=\'Open in separate window\']")'),'sidebar shows switch');
@@ -63,8 +63,8 @@ const prefs=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'user-data','brow
  assert.equal(await evaluate(toolbarA,'!!document.querySelector(".native-workspace,.message-list")'),false,'no conversation content in the browser window');
  // Second Session gets its own window; neither window takes focus.
  await evaluate(shell,'window.hermesDesktop.selectThread('+JSON.stringify(b)+')');await until(()=>manager.tabs.size===2&&manager.tabs.get(manager.activeTabId)?.threadId===b,'session B tab');const tabB=manager.tabs.get(manager.activeTabId);
- await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/b')+')');await until(()=>browser.panes.get(tabB.id)?.window?.isVisible(),'separate window for Session B');
- const paneB=browser.panes.get(tabB.id),winB=paneB.window,webB=paneB.view.webContents;
+ await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/b')+')');await until(()=>browser.browsers.get(tabB.id)?.window?.isVisible(),'separate window for Session B');
+ const paneB=browser.browsers.get(tabB.id),winB=paneB.window,webB=paneB.view.webContents;
  assert.equal(appWindows().length,3,'one window per Session');assert.notEqual(winA,winB);
  assert.equal(winA.isFocused()||winB.isFocused(),false,'no browser window took focus');
  await until(()=>webB.getURL()===base+'/b','session B page');assert.equal(webA.getURL(),base+'/second','session A page unchanged');
@@ -76,17 +76,17 @@ const prefs=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'user-data','brow
  const shot=await browser.command(tabA.id,'screenshot',{},controller.signal,10000);assert.ok(shot.jpeg_base64.length>100);assert.equal(winA.isFocused(),false);
  // Ctrl+W in a page in a separate window closes only that window, never a workspace tab.
  webB.focus();webB.sendInputEvent({type:'keyDown',keyCode:'W',modifiers:['control']});webB.sendInputEvent({type:'keyUp',keyCode:'W',modifiers:['control']});
- await until(()=>webB.isDestroyed()&&!browser.panes.has(tabB.id)&&winB.isDestroyed(),'Ctrl+W closes only Session B browser window');assert.equal(manager.tabs.has(tabB.id),true,'Session B tab stays open');
+ await until(()=>webB.isDestroyed()&&!browser.browsers.has(tabB.id)&&winB.isDestroyed(),'Ctrl+W closes only Session B browser window');assert.equal(manager.tabs.has(tabB.id),true,'Session B tab stays open');
  // Closing a window closes that Session's browser, the conversation stays, and the close is never prevented
  // (macOS quit closes this window first; a prevented close cancels the whole quit).
  let closePrevented;winA.on('close',event=>{closePrevented=event.defaultPrevented;});
- winA.close();await until(()=>webA.isDestroyed()&&!browser.panes.has(tabA.id),'closing window A closes its browser');assert.equal(manager.tabs.has(tabA.id),true);assert.equal(appWindows().length,1);
+ winA.close();await until(()=>webA.isDestroyed()&&!browser.browsers.has(tabA.id),'closing window A closes its browser');assert.equal(manager.tabs.has(tabA.id),true);assert.equal(appWindows().length,1);
  assert.equal(closePrevented,false,'browser window close is not prevented');await until(()=>winA.isDestroyed(),'window A destroyed');
  // Reopen: window mode and placement are remembered.
  await evaluate(shell,'window.hermesDesktop.activateTab('+JSON.stringify(tabA.id)+')');
  const remembered=prefs().bounds;assert.ok(remembered&&remembered.width>=420,'window placement saved');
- await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/again')+')');await until(()=>browser.panes.get(tabA.id)?.window?.isVisible(),'reopened in a separate window');
- const pane2=browser.panes.get(tabA.id),win2=pane2.window,web2=pane2.view.webContents;await until(()=>web2.getURL()===base+'/again'&&!web2.isLoading(),'reopened page');
+ await evaluate(shell,'window.hermesDesktop.openBrowser('+JSON.stringify(base+'/again')+')');await until(()=>browser.browsers.get(tabA.id)?.window?.isVisible(),'reopened in a separate window');
+ const pane2=browser.browsers.get(tabA.id),win2=pane2.window,web2=pane2.view.webContents;await until(()=>web2.getURL()===base+'/again'&&!web2.isLoading(),'reopened page');
  assert.deepEqual({w:win2.getBounds().width,h:win2.getBounds().height},{w:remembered.width,h:remembered.height},'remembered size');
  await evaluate(web2,'document.documentElement.dataset.kept="again"');const before2=loads.length,web2Id=web2.id;
  // Switch back from the separate window's own button.

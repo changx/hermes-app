@@ -139,6 +139,7 @@
 - [docs/desktop-browser-window-release-0.1.45.md](docs/desktop-browser-window-release-0.1.45.md)
 - [docs/message-toolbar-release-0.1.46.md](docs/message-toolbar-release-0.1.46.md)
 - [docs/desktop-browser-window.md](docs/desktop-browser-window.md)
+- [docs/desktop-browser-tabs.md](docs/desktop-browser-tabs.md)（内置浏览器多 tab：每个 Session 的浏览器最多 20 个 tab；新标签页链接、对话链接开新 tab，预览共用一个 tab；Hermes 操作期间留在自己的 tab）
 - [docs/desktop-session-search.md](docs/desktop-session-search.md)
 - [docs/desktop-page-menu.md](docs/desktop-page-menu.md)（页面右键菜单：复制、Web 搜索、页内搜索、全局搜索；Cmd+F/G/E、Shift+Cmd+E 快捷键）
 - [docs/desktop-session-menu.md](docs/desktop-session-menu.md)

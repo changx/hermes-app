@@ -11,7 +11,7 @@ Status: implemented on branch `feat/desktop-browser-window`, verified on Linux/X
 ## Behavior
 
 - The switch is a button in the browser toolbar: "Open in separate window" in the sidebar, "Show in sidebar" in a window. The choice is saved on this device (`browser-window.json` in the app data folder) and applies to all Sessions.
-- Switching moves the open pages. The same page object moves between windows, so nothing reloads. Page state, history, logins and Agent control are kept.
+- Switching moves the open pages, with all tabs of each Session's browser ([desktop-browser-tabs.md](desktop-browser-tabs.md)). The same page objects move between windows, so nothing reloads. Page state, history, logins and Agent control are kept.
 - Window mode: every Session with an open browser has its own window. The main window shows no browser sidebar; the conversation uses the full width. The tab strip button "Browser" opens or closes the active Session's window.
 - New windows are shown with `showInactive()`. Agent actions, attachment previews and links open or update a window without focusing it.
 - Closing a window (close button or Cmd/Ctrl+W in it) closes that Session's browser, like the sidebar's close button. The conversation tab stays. Workspace shortcuts do not act from a separate window.
