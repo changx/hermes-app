@@ -174,6 +174,49 @@ test("attachment download accepts a proxy-compressed reply without Content-Lengt
   assert.equal((await http.download("/v1/threads/t/attachments/missing", "token")).status, 404);
 });
 
+test("preview range requests pass one Range through, stream the body and end when aborted", async (t) => {
+  const file = Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 251));
+  const seen = [];
+  let closed = 0;
+  const server = createServer((request, response) => {
+    seen.push({ range: request.headers.range, auth: request.headers.authorization, encoding: request.headers["accept-encoding"] });
+    if (request.url.endsWith("/gzip")) { response.writeHead(200, { "content-encoding": "gzip" }); response.end(); return; }
+    if (request.url.endsWith("/missing")) { response.writeHead(404); response.end(); return; }
+    if (request.url.endsWith("/slow")) { response.writeHead(206, { "content-range": "bytes 0-4095/4096", "content-length": "4096" }); response.write(file.subarray(0, 10)); response.on("close", () => { closed++; }); return; }
+    const match = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
+    if (match && Number(match[1]) >= file.length) { response.writeHead(416, { "content-range": `bytes */${file.length}` }); response.end(); return; }
+    if (!match) { response.writeHead(200, { "content-length": String(file.length) }); response.end(file); return; }
+    const start = Number(match[1]), end = match[2] ? Number(match[2]) : file.length - 1;
+    response.writeHead(206, { "content-range": `bytes ${start}-${end}/${file.length}`, "content-length": String(end - start + 1) });
+    response.end(file.subarray(start, end + 1));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { http } = mainTransport(`http://127.0.0.1:${server.address().port}`, true);
+  const part = await http.downloadRange("/v1/threads/t/attachments/a", "token", "bytes=100-199");
+  assert.equal(part.status, 206); assert.equal(part.contentRange, "bytes 100-199/4096"); assert.equal(part.contentLength, "100");
+  assert.deepEqual(Buffer.from(await new Response(part.body).arrayBuffer()), file.subarray(100, 200));
+  const whole = await http.downloadRange("/v1/threads/t/attachments/a", "token", undefined);
+  assert.equal(whole.status, 200); assert.equal(whole.contentLength, "4096");
+  assert.deepEqual(Buffer.from(await new Response(whole.body).arrayBuffer()), file);
+  const beyond = await http.downloadRange("/v1/threads/t/attachments/a", "token", "bytes=5000-");
+  assert.equal(beyond.status, 416); assert.equal(beyond.contentRange, "bytes */4096");
+  assert.deepEqual(seen.slice(0, 3).map(item => item.range), ["bytes=100-199", undefined, "bytes=5000-"]);
+  assert.ok(seen.every(item => /^\S+ token$/.test(item.auth ?? "") && /^identity(, identity)*$/.test(item.encoding)), "token in the Authorization header, original bytes");
+  assert.equal((await http.downloadRange("/v1/threads/t/attachments/missing", "token", "bytes=0-")).status, 404);
+  await assert.rejects(http.downloadRange("/v1/threads/t/attachments/gzip", "token", "bytes=0-"), /transformed/);
+  await assert.rejects(http.downloadRange("/v1/threads/t/attachments/a", "token", "bytes=1-2,3-4"), /Invalid range/);
+  // The stream outlives the call; aborting its signal ends the server response.
+  const controller = new AbortController();
+  const slow = await http.downloadRange("/v1/threads/t/attachments/slow", "token", "bytes=0-", controller.signal);
+  const reader = slow.body.getReader();
+  assert.equal((await reader.read()).value.byteLength, 10);
+  controller.abort();
+  await assert.rejects(reader.read());
+  for (let i = 0; i < 100 && !closed; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(closed, 1);
+});
+
 test("attachment Save/Open streams files above 100 MiB to disk and removes incomplete files", async (t) => {
   const { mkdtemp, readFile, rm, stat } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");

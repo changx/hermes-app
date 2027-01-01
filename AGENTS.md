@@ -159,9 +159,9 @@
 - [docs/thread-branch.md](docs/thread-branch.md)
 - [docs/side-chat.md](docs/side-chat.md)（Side chat：从一条消息开始的子讨论，不污染主 Thread；需求草案，未实现）
 - [docs/external-chat.md](docs/external-chat.md)（桥接 Session：tg-userbot 的 Telegram 聊天；输入框显示目标、行标记、Reply、发出的消息只显示一行）
-- [docs/file-preview.md](docs/file-preview.md)
+- [docs/file-preview.md](docs/file-preview.md)（桌面预览：服务端 Range 流式读取，任意大小的视频、PDF、图片、文本交给 Chromium；Markdown 用回复渲染器；触控板双指缩放）
 - [docs/session-files.md](docs/session-files.md)（Session 交付文件与附件、文件搜索（关键词 + label）、统一搜索入口、Project modal 加宽、移除 Channel files；EmbeddingGemma 2 语义搜索为第二阶段）
-- [docs/attachment-size.md](docs/attachment-size.md)（附件大小：单件 100 MiB，Cloudflare 请求体上限；预览仍 10 MiB）
+- [docs/attachment-size.md](docs/attachment-size.md)（附件大小：单件 100 MiB，Cloudflare 请求体上限；桌面预览在服务端支持 `attachment_ranges` 时不限大小）
 - [docs/paste-names-agent-files.md](docs/paste-names-agent-files.md)（桌面粘贴文件自动命名；Agent 文件不限大小、公网链接直接下载）
 - [docs/large-uploads.md](docs/large-uploads.md)（大文件分片上传：桌面与手机单件最大 2 GB，经原有连接，不用 R2）
 - [docs/multi-connection.md](docs/multi-connection.md)

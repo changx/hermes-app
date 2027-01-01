@@ -12,6 +12,7 @@ Status: released 2026-10-15 (desktop v0.1.91, Expo test entry, plugin 0.2.38 act
 - In-app preview keeps its 10 MB limit:
   - Desktop: the preview gallery and image thumbnails leave out files above 10 MB. Save and Open work up to 100 MB.
     Update (2026-12-08, candidate): video and audio up to 2 GB preview on desktop; they stream from a cache file. See [Large video and audio on desktop](file-preview.md#large-video-and-audio-on-desktop-2026-12-08).
+    Update (2026-12-31, candidate): with plugin capability `attachment_ranges`, desktop previews of every type and size stream from the server with byte ranges. See [Chromium reads the file](file-preview.md#chromium-reads-the-file-2026-12-31).
   - Phone: video, audio, images and PDF of any allowed size open from the downloaded file. Text, Markdown and HTML above 10 MB show "This file is too large to preview in the app."
 - Unchanged: Channel workspace files (10 MiB), AGENTS.md (10 MiB text), pasted clipboard images on the phone (10 MiB).
 - Files from the Agent: no size limit (candidate; was 10 MiB). See [Pasted file names and Agent file downloads](paste-names-agent-files.md).

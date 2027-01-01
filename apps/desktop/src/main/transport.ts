@@ -21,6 +21,8 @@ const MAX_WORKSPACE_REPLY_BYTES = 1024 * 1024;
 // Directory pages: up to 500 rows (plugin `catalogue_page_limit`); a large directory's
 // page is about 225 KB, far above the ordinary 64 KiB reply limit. 4 MiB is 8 KiB per row.
 const MAX_CATALOGUE_REPLY_BYTES = 4 * 1024 * 1024;
+/** A preview range request fails when the server sends no headers in this time. */
+const RANGE_HEADERS_MS = 30_000;
 const ETAG = /^"[0-9a-f]{64}"$/;
 
 export const normalizeBaseUrl = (value: string, allowLoopback = false): string => {
@@ -168,6 +170,22 @@ export const mainTransport = (baseUrl: string, allowLoopback = false): { http: H
       for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
       if (length !== null && size !== Number(length)) throw new Error("Attachment download is incomplete.");
       return { status: response.status, body };
+    },
+    // Preview: one HTTP Range passes through unchanged and the body streams to Chromium (docs/file-preview.md).
+    // Only the wait for the headers has a deadline; a playing video keeps its stream open.
+    async downloadRange(path, token, range, signal) {
+      if (range !== undefined && !/^bytes=\d*-\d*$/.test(range)) throw new Error("Invalid range.");
+      const controller = new AbortController(), abort = () => controller.abort();
+      if (signal?.aborted) abort(); else signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(abort, RANGE_HEADERS_MS);
+      try {
+        const response = await fetch(base + path, { headers: { ...authorization(token), "Accept-Encoding": "identity", ...(range ? { Range: range } : {}) }, redirect: "error", signal: controller.signal });
+        const encoding = (response.headers.get("content-encoding") ?? "identity").trim().toLowerCase();
+        if (encoding !== "identity") { await response.body?.cancel().catch(() => {}); throw new Error("Attachment was transformed."); }
+        if (![200, 206, 416].includes(response.status)) { await response.body?.cancel().catch(() => {}); return { status: response.status, body: null }; }
+        const contentRange = response.headers.get("content-range") ?? undefined, contentLength = response.headers.get("content-length") ?? undefined;
+        return { status: response.status, contentRange, contentLength, body: response.body };
+      } finally { clearTimeout(timer); }
     },
     // Save/Open: stream to disk, so any size works without holding the file in memory.
     // Agent files have no size cap. Removes the partial file on any failure.

@@ -176,3 +176,35 @@ Verification:
 - Not yet done: Mac check with a real large video. Linux Electron results do not prove macOS behaviour.
 
 Release desktop v0.1.163 (2026-12-10, Jamie: "合并发布"): commits `c5b760c` (automation settings conversation), `46a27af` (suggested reply on a second connection), `d5fbb3a` (large video and audio preview); release commit `8811c2f`, tag `v0.1.163`, built on the Mac mini. Mac mini check: 286 pass, 0 fail, 75 skipped. `npm audit`: 0 vulnerabilities. `spctl`: `source=Notarized Developer ID`. GitHub Release v0.1.163 has the DMG and its `.sha256`. The update feed for 0.1.162 offers 0.1.163 (`sha256 1193ab77…`, 134,302,507 bytes); the feed for 0.1.163 answers 204; the zip answers 206 for a range request. Expo restarted for the shared client change (PID 2861191 → 64622); public iOS and Android manifests 200, SDK 58.0.0, both bundles 200 and contain the new `adoptThread` call in `automationEditor`. Plugin and Gateway unchanged. Not yet checked on a Mac.
+
+## Chromium reads the file (2026-12-31)
+
+Status: candidate (branch `jamie/preview-zoom-stream`, plugin branch `jamie/attachment-ranges`), not released.
+
+Request (Jamie): image previews zoom. Videos play online. The preview must not add size limits of its own; it should use Chromium's own abilities. The Markdown preview stays as it is.
+
+Cause of the old limits: the plugin sent attachments without byte ranges, so the desktop read each file whole. Images, PDF and text were held in memory (10 MiB limit). Video and audio streamed into a cache file in order (2 GiB limit, the upload limit), so a seek forward waited for the download. A 2.2 GB Agent video (2,218,341,395 bytes) could not be previewed at all.
+
+Change:
+
+- Plugin (`hermes-app-plugin` `docs/attachment-ranges.md`): attachment downloads use aiohttp `web.FileResponse` (Range, If-Range, HEAD, ETag, sendfile); capability `attachment_ranges`.
+- Shared client: `HermesClient.attachmentRange(threadId, id, range, signal)` and `supportsAttachmentRanges`; `HttpTransport.downloadRange`. The stream has no overall deadline; the caller ends it with its signal. Live page clients forward it.
+- Desktop main process: with `attachment_ranges`, a preview is a `StreamedPreview` (`src/main/streamed-preview.ts`). Each `hermes-preview:` request passes Chromium's `Range` to the server and streams the reply (`transport.ts downloadRange`; only the wait for headers has a 30 s deadline). When Chromium cancels a request (seek, slide change, close), the server request ends. Closing the preview ends every open request.
+  - Video and audio of any size play at once and seek to any point.
+  - PDF, images and text of any size open in Chromium's own viewers. Text (`.txt`, `.log`, code, CSS, JS, large Markdown) now uses Chromium's plain text view instead of the app's text page.
+  - Markdown up to 1 MiB (`MARKDOWN_RENDER_LIMIT`) still uses the reply renderer; only this type is read whole. A larger Markdown file opens as plain text, because the renderer would be too slow.
+  - The gallery holds every available attachment of the Session; the 10 MiB exclusion is gone.
+  - No cache file is written and no file is held in memory.
+- Local files of the new-chat composer use the same `StreamedPreview`, read in place from disk with ranges. Pasted bytes stay in memory; their 10 MiB preview check is removed.
+- Zoom: Electron turns pinch zoom off. Every browser tab now sets `setVisualZoomLevelLimits(1, 5)` on `dom-ready` (the call waits for a renderer, so it is made for each page). Trackpad pinch zooms images, PDF, gallery slides and web pages as in Chrome; a new page opens at 1×.
+- A server without `attachment_ranges` keeps the old behaviour (in memory up to 10 MiB; video and audio up to 2 GiB through the cache file).
+- Unchanged: message image thumbnails (data URLs up to 10 MiB), the 100 MB request body limit of Cloudflare for uploads and pasted files.
+
+Verification:
+
+- `tests/streamed-preview.test.mjs`: Range pass-through for a 3 GiB file, 416, invalid ranges, types (Chromium text view, PDF CSP, resources keep their types, no read for unsupported types), Markdown read once, cancel and `dispose` abort the source, wrong length and 404 refused.
+- `tests/transport.test.mjs`: `downloadRange` passes one Range, streams 200/206/416, refuses compressed replies and several ranges, and ends the server response on abort.
+- `tests/browser-sidebar.test.mjs`: with ranges a 2,218,341,395-byte video and a 50 MiB PDF preview and enter the gallery; without ranges both stay out.
+- `tests/media-file.test.mjs`: a local 11 MiB video and an 11 MiB text file stream from disk; the user file stays.
+- `tests/range-preview-native.test.mjs` (Electron/Xvfb): a 12 MiB video gets metadata while its last MiB is held, plays and seeks; a gallery of 5 slides includes an 11 MiB PDF (rendered) and a 13 MB log (Chromium text view); Markdown renders a table and a sibling image; pinch zoom (CDP `Input.synthesizePinchGesture`) enlarges a gallery image and a single image above 2×; closing ends all streams; no cache file. Without the `dom-ready` zoom limit the test fails.
+- Not yet done: a real 2.2 GB video on a Mac through `agent.tuly.space` or `hermes-space.tuly.space`, and trackpad pinch on a Mac. Linux Electron results do not prove macOS behaviour.

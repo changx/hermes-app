@@ -4,6 +4,7 @@ import { externalActionFailure, externalFileFailure } from '@hermes-app/client';
 import { randomBytes, randomUUID } from "node:crypto";
 import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput } from '../shared/attachment-input';
 import { MediaFile, mediaCacheFolder, previewableSize } from './media-file';
+import { StreamedPreview } from './streamed-preview';
 import { RowCache } from './row-cache';
 import { open, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
@@ -1590,12 +1591,18 @@ export class DesktopConnectionService {
     await this.client?.deleteUnattached(attachment.thread_id, attachment.id);
   }
 
-  /** In memory up to MAX_PREVIEW_BYTES. Larger video and audio stream into a cache file (MediaFile); the caller disposes it. */
-  async attachmentPreview(attachmentId: string, threadId: string): Promise<import('../shared/browser-policy').PreviewDocument | MediaFile> {
+  /**
+   * A server with byte ranges: the preview streams the file from the server, any size and type (StreamedPreview).
+   * Otherwise in memory up to MAX_PREVIEW_BYTES, and larger video and audio stream into a cache file (MediaFile).
+   * The caller disposes a streamed item.
+   */
+  async attachmentPreview(attachmentId: string, threadId: string): Promise<import('../shared/browser-policy').PreviewDocument | MediaFile | StreamedPreview> {
     const client = this.requireClient();
     const attachment = await client.getAttachment(threadId, attachmentId);
     if (!attachment || attachment.id !== attachmentId || attachment.thread_id !== threadId || attachment.state !== 'available'
-      || !attachment.size || !previewableSize(attachment.name, attachment.mime, attachment.size) || this.client !== client) throw new Error('The file is unavailable.');
+      || !attachment.size || !this.previewable(attachment.name, attachment.mime, attachment.size) || this.client !== client) throw new Error('The file is unavailable.');
+    if (client.supportsAttachmentRanges) return new StreamedPreview(attachment.name ?? 'Attachment', attachment.mime ?? 'application/octet-stream', attachment.size,
+      (range, signal) => client.attachmentRange(threadId, attachmentId, range, signal));
     if (attachment.size > MAX_PREVIEW_BYTES) {
       const size = attachment.size;
       return MediaFile.download(attachment.name ?? 'Attachment', attachment.mime ?? 'application/octet-stream', size, mediaCacheFolder(),
@@ -1618,11 +1625,16 @@ export class DesktopConnectionService {
     const client = this.requireClient(), seen = new Set<string>(), items: Array<{ id: string; name: string; mime: string }> = [];
     for (const id of ids) {
       const item = client.attachments.get(id);
-      if (!item || seen.has(id) || item.thread_id !== threadId || item.state !== 'available' || !item.size || !previewableSize(item.name, item.mime, item.size)
+      if (!item || seen.has(id) || item.thread_id !== threadId || item.state !== 'available' || !item.size || !this.previewable(item.name, item.mime, item.size)
         || attachmentPageUrl(this.connection?.baseUrl, item)) continue;
       seen.add(id); items.push({ id, name: item.name ?? 'Attachment', mime: item.mime ?? 'application/octet-stream' });
     }
     return items;
+  }
+
+  /** With byte ranges every size previews; an older server keeps the in-memory and cache-file limits. */
+  private previewable(name: string | undefined, mime: string | undefined, size: number): boolean {
+    return size > 0 && (this.client?.supportsAttachmentRanges === true || previewableSize(name, mime, size));
   }
 
   previewResources(threadId: string): Array<{ id: string; name: string }> {

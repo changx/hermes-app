@@ -7,6 +7,7 @@ import { snapshotDelta } from '../shared/snapshot-delta';
 import { browserUrl, chromeUserAgent, GALLERY_PATH, galleryItemPath, galleryPage, pdfExtension, pdfViewerResource, PREVIEW_ASSET_PATH, previewAssetType, previewResponse, unavailableResponse, type GalleryEntry, type PreviewDocument } from '../shared/browser-policy';
 import { isSystemBrowserUrl, opensInSystemBrowser } from './security';
 import { MediaFile } from './media-file';
+import { StreamedPreview } from './streamed-preview';
 import { addPageView } from './view-stack';
 import { httpAuthChallenge, httpAuthKey, type HttpAuthChallenge, type HttpCredentials } from './http-auth-window';
 
@@ -25,13 +26,17 @@ type Bounds = { x: number; y: number; width: number; height: number; visible: bo
 const GALLERY_CACHE_BYTES = 64 * 1024 * 1024;
 /** Streamed video and audio files a gallery keeps on disk (least recently used go first). */
 const GALLERY_MEDIA_FILES = 4;
-/** In memory (PreviewDocument), or video/audio streamed from a file on disk (MediaFile). */
-type PreviewItem = PreviewDocument | MediaFile;
+/** Largest trackpad pinch zoom of a browser tab (Chrome allows 5x as well). */
+const MAX_PINCH_ZOOM = 5;
+/** Streamed from its source with Range (StreamedPreview), in memory (PreviewDocument), or — for a server
+ * without ranges — video/audio streamed from a cache file on disk (MediaFile). */
+type PreviewItem = PreviewDocument | MediaFile | StreamedPreview;
 type GalleryState = { entries: readonly GalleryEntry[]; start: number; load: (index: number) => Promise<PreviewItem | undefined>; cache: Map<number, PreviewItem>; pending: Map<number, Promise<PreviewItem | undefined>>; bytes: number };
 type PreviewState = { host: string; file?: PreviewItem; gallery?: GalleryState; resolve?: (name: string) => Promise<PreviewItem | undefined>; resources: Map<string, PreviewItem>; pending: Map<string, Promise<PreviewItem | undefined>>; size: number; closed?: boolean };
-const memoryBytes = (item: PreviewItem) => item instanceof MediaFile ? 0 : item.bytes.byteLength;
-const release = (item: PreviewItem | undefined) => { if (item instanceof MediaFile) item.dispose(); };
-const itemResponse = (item: PreviewItem, rawAsset: boolean, range: string | null) => item instanceof MediaFile ? item.response(range) : previewResponse(item, rawAsset, range);
+const memoryBytes = (item: PreviewItem) => 'bytes' in item ? item.bytes.byteLength : 0;
+const release = (item: PreviewItem | undefined) => { if (item && 'dispose' in item) item.dispose(); };
+const itemResponse = (item: PreviewItem, rawAsset: boolean, range: string | null): Response | Promise<Response> =>
+  item instanceof StreamedPreview ? item.response(rawAsset, range) : item instanceof MediaFile ? item.response(range) : previewResponse(item, rawAsset, range);
 /** Ends a preview: stops its downloads and deletes its media cache files. */
 function closePreview(doc: PreviewState | undefined): void {
   if (!doc || doc.closed) return;
@@ -450,9 +455,9 @@ export class DesktopBrowserSidebar {
           if (name === entry.name) {
             const file = await galleryItem(doc, gallery, item.index);
             if (page.document !== doc) return new Response('Preview unavailable', { status: 404 });
-            try { return file ? itemResponse(file, false, request.headers.get('range')) : unavailableResponse(); } catch { return unavailableResponse(); }
+            try { return file ? await itemResponse(file, false, request.headers.get('range')) : unavailableResponse(); } catch { return unavailableResponse(); }
           }
-        } else if (doc.file && name === doc.file.name) return itemResponse(doc.file, false, request.headers.get('range'));
+        } else if (doc.file && name === doc.file.name) return await itemResponse(doc.file, false, request.headers.get('range'));
         let resource = doc.resources.get(name);
         if (!resource && doc.resolve) {
           let pending = doc.pending.get(name);
@@ -469,7 +474,7 @@ export class DesktopBrowserSidebar {
           } else if (result !== doc.resources.get(name)) release(result);
           resource = doc.resources.get(name);
         }
-        return resource ? itemResponse(resource, true, request.headers.get('range')) : new Response('Not found', { status: 404 });
+        return resource ? await itemResponse(resource, true, request.headers.get('range')) : new Response('Not found', { status: 404 });
       } catch { return new Response('Preview unavailable', { status: 404 }); }
     });
     return state;
@@ -517,6 +522,9 @@ export class DesktopBrowserSidebar {
     // In a separate window, workspace shortcuts (Cmd+W closes a tab, Ctrl+Tab, ...) do not apply.
     this.shortcuts?.(contents, () => !!group.window);
     contents.on('before-input-event', (event, input) => this.windowShortcut(group, event, input));
+    // Electron turns off pinch zoom; a browser tab gets Chromium's own, as in Chrome (images, PDF, pages).
+    // The limit applies to the current renderer only (it waits for one), so set it again for each page.
+    contents.on('dom-ready', () => { void contents.setVisualZoomLevelLimits(1, MAX_PINCH_ZOOM).catch(() => {}); });
     contents.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome));
     const allowed = (value: string) => {
       if (navigable(value)) return true;
@@ -635,9 +643,9 @@ export class DesktopBrowserSidebar {
     try { await page.view.webContents.loadURL(url); }
     catch (error) { if (this.alive(page) && page.generation === generation) this.update(page, { loading: false, error: failure((error as { errno?: number }).errno) }); }
   }
-  /** One file. A MediaFile belongs to the preview from here on: closing or replacing the preview disposes it. */
+  /** One file. A streamed item belongs to the preview from here on: closing or replacing the preview disposes it. */
   async document(id: string, file: PreviewItem, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
-    try { if (!(file instanceof MediaFile)) previewResponse(file); /* Validate before allocating the browser. */ } catch (error) { release(file); throw error; }
+    try { if ('bytes' in file) previewResponse(file); /* Validate before allocating the browser. */ } catch (error) { release(file); throw error; }
     if (this.closed) { release(file); throw new Error('Browser is closed'); }
     let page: Page;
     try { page = this.previewPage(id); } catch (error) { release(file); throw error; }

@@ -10,8 +10,9 @@ import { BrowserControlError, MAC_ACTION, MCP_ACTION } from '../shared/browser-c
 import { hostname } from 'node:os';
 import { localPreview } from './local-preview';
 import { clearMediaCache, MediaFile, mediaCacheFolder } from './media-file';
+import { StreamedPreview } from './streamed-preview';
 /** A preview that nobody shows any more: stop its media download and delete the cache file. */
-const discardPreview = (file: unknown): undefined => { if (file instanceof MediaFile) file.dispose(); return undefined; };
+const discardPreview = (file: unknown): undefined => { if (file instanceof MediaFile || file instanceof StreamedPreview) file.dispose(); return undefined; };
 import { browserUrl } from '../shared/browser-policy';
 import { parseSessionLink } from "../../../../packages/client/src/sessionLinks";
 import { validateLabels, labelTimestamp } from '../../../../packages/client/src/sessionLabels';

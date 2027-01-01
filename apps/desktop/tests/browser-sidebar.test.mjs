@@ -77,11 +77,13 @@ test('preview types include images, PDF and generated HTML; text is escaped and 
   const response = previewResponse({ name: 'page.html', mime: 'text/html', bytes: bytes(html) });
   assert.equal(await response.text(), html); assert.match(response.headers.get('Content-Security-Policy'), /object-src 'none'/);
   assert.match(await previewResponse({ name:'archive.zip', mime:'application/zip', bytes:bytes('binary fixture') }).text(), /cannot be previewed/);
-  assert.throws(() => previewResponse({name:'large.txt',mime:'text/plain',bytes:new Uint8Array(10*1024*1024+1)}));
+  // Bytes already in memory (pasted files) have no preview size limit; an empty file has nothing to show.
+  assert.equal(previewResponse({name:'large.txt',mime:'text/plain',bytes:new Uint8Array(10*1024*1024+1)}).status, 200);
+  assert.throws(() => previewResponse({name:'empty.txt',mime:'text/plain',bytes:new Uint8Array()}));
 });
 test('local preview reads a selected file or pathless clipboard bytes without uploading or reading sibling paths', async () => {
   const dir=await mkdtemp(join(tmpdir(),'sidebar-local-preview-'));
-  try { const path=join(dir,'page.html');await writeFile(path,'<h1>local page</h1>');assert.equal(new TextDecoder().decode((await localPreview(path)).bytes),'<h1>local page</h1>');
+  try { const path=join(dir,'page.html');await writeFile(path,'<h1>local page</h1>');assert.equal(await (await (await localPreview(path)).response(false,null)).text(),'<h1>local page</h1>');
     assert.equal((await localPreview({name:'paste.png',bytes:bytes('controlled bytes')})).name,'paste.png');
     await assert.rejects(localPreview(dir));await assert.rejects(localPreview('relative.html'));await assert.rejects(localPreview({name:'../secret',bytes:bytes('bad')}));
   } finally { await rm(dir,{recursive:true,force:true}); }
@@ -96,4 +98,24 @@ test('attachment preview checks thread, identity, state, length and resource all
   attachment.state='deleted';await assert.rejects(service.attachmentPreview('a','thread'));assert.equal(downloads,1);attachment.state='available';
   client.download=async()=>bytes('bad length');await assert.rejects(service.attachmentPreview('a','thread'));
   client.download=async()=>{service.client={};return bytes('abc');};await assert.rejects(service.attachmentPreview('a','thread'));
+});
+test('with server ranges a preview streams any size from the server and the gallery keeps every file', async () => {
+  const service=new DesktopConnectionService(()=>{});
+  const film={id:'film',thread_id:'thread',state:'available',name:'film.mp4',mime:'video/mp4',size:2218341395};
+  const scan={id:'scan',thread_id:'thread',state:'available',name:'scan.pdf',mime:'application/pdf',size:50*1024*1024};
+  const ranges=[];let downloads=0;
+  const client={supportsAttachmentRanges:true,attachments:new Map([['film',film],['scan',scan]]),getAttachment:async(_t,id)=>client.attachments.get(id),
+    download:async()=>{downloads++;throw new Error('not used');},downloadFile:async()=>{downloads++;throw new Error('not used');},
+    attachmentRange:async(thread,id,range)=>{ranges.push([thread,id,range]);return {status:206,contentRange:'bytes 0-3/2218341395',contentLength:'4',body:new Response(bytes('ftyp')).body};}};
+  service.client=client;service.phase='connected';service.connection={id:'test-identity'};
+  assert.deepEqual(service.previewItems('thread',['film','scan']).map(item=>item.id),['film','scan']);
+  const preview=await service.attachmentPreview('film','thread');
+  assert.equal(preview.size,film.size);
+  const reply=await preview.response(false,'bytes=0-3');
+  assert.equal(reply.status,206);assert.equal(await reply.text(),'ftyp');
+  assert.deepEqual(ranges,[['thread','film','bytes=0-3']]);assert.equal(downloads,0);
+  preview.dispose();
+  // An older server without ranges keeps the in-memory and cache-file limits.
+  client.supportsAttachmentRanges=false;
+  assert.deepEqual(service.previewItems('thread',['film','scan']),[]);
 });

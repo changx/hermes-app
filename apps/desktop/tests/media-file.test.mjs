@@ -106,18 +106,22 @@ test('closing a preview stops its download and ends waiting reads; a failed down
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
-test('a local video above 10 MiB plays from the file in place and is never deleted', async () => {
+test('a local file of any size and type streams from disk in place and is never deleted', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'hermes-media-'));
   try {
     const video = join(folder, 'holiday.mp4'), text = join(folder, 'big.txt');
     const bytes = Buffer.alloc(11 * MiB, 7); bytes.write('ftyp', 4);
     await writeFile(video, bytes); await writeFile(text, bytes);
     const file = await localPreview(video);
-    assert.ok(file instanceof MediaFile); assert.equal(file.size, bytes.length); assert.equal(file.complete, true);
-    assert.deepEqual(Buffer.from(await file.response('bytes=4-7').arrayBuffer()), Buffer.from('ftyp'));
+    assert.equal(file.size, bytes.length);
+    const part = await file.response(false, 'bytes=4-7');
+    assert.equal(part.status, 206); assert.equal(part.headers.get('content-type'), 'video/mp4'); assert.equal(part.headers.get('content-range'), `bytes 4-7/${bytes.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), Buffer.from('ftyp'));
     file.dispose(); await tick();
     assert.equal((await readFile(video)).length, bytes.length, 'the user file stays');
-    await assert.rejects(localPreview(text), /Unsupported file size/);
+    // Text above the old 10 MiB limit opens in Chromium's own text view.
+    const large = await localPreview(text), whole = await large.response(false, null);
+    assert.equal(whole.headers.get('content-type'), 'text/plain; charset=utf-8'); assert.equal((await whole.arrayBuffer()).byteLength, bytes.length);
     // Leftover cache files of an earlier run go; other files stay.
     await writeFile(join(folder, 'old.media'), 'x');
     await clearMediaCache(folder);

@@ -123,6 +123,7 @@ export class LivePageClient extends LiveSessionClient {
   override async answerVaultPrompt(item: VaultPrompt,answer: VaultPromptAnswer) { return this.requirePage(item.thread_id).answerVaultPrompt(item,answer); }
   override async getAttachment(id: string,key: string,signal?: AbortSignal) { return this.requirePage(id).getAttachment(id,key,signal); }
   override async download(id: string,key: string,signal?: AbortSignal) { return this.requirePage(id).download(id,key,signal); }
+  override async attachmentRange(id: string,key: string,range: string | undefined,signal?: AbortSignal) { return this.requirePage(id).attachmentRange(id,key,range,signal); }
   override async downloadFile(id: string,key: string,destination: string,signal?: AbortSignal,onProgress?: TransferProgress) { return this.requirePage(id).downloadFile(id,key,destination,signal,onProgress); }
   override async uploadFile(id: string,name: string,file: LocalFile,signal?: AbortSignal) {
     return this.pages.get(id)?.uploadFile(id,name,file,signal) ?? super.uploadFile(id,name,file,signal);

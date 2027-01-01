@@ -77,24 +77,32 @@ export function byteRange(header: string | null | undefined, size: number): { st
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end && start < size ? { start, end } : undefined;
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+export const CANNOT_PREVIEW = 'This file cannot be previewed. Use Save or Open externally.';
+/** The text page of a file type Chromium does not show itself: escaped text on white. */
+export function textPage(name: string, text: string): string {
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(name)}</title><style>body{margin:20px;color:#1f2937;background:white;font:16px/1.5 system-ui}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><pre>${escapeHtml(text)}</pre>`;
+}
+/** Content-Security-Policy of a preview response with this preview type. */
+export function previewCsp(mime: string): string {
+  return mime === 'application/pdf'
+    ? `default-src 'none'; style-src ${pdfExtension}; frame-src ${pdfExtension}; object-src 'self'`
+    : "default-src 'self' https: http: data: blob:; connect-src 'self' https: http: ws: wss:; script-src 'self' 'unsafe-inline' https: http:; style-src 'self' 'unsafe-inline' https: http:; object-src 'none'; base-uri 'self'; frame-src https: http:; form-action https: http:";
+}
+export const previewHeaders = (contentType: string, csp: string): Record<string, string> =>
+  ({ 'Content-Type': contentType + (contentType.startsWith('text/') && !contentType.includes('charset') ? '; charset=utf-8' : ''), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': csp });
+/** A file held in memory (pasted bytes, a rendered Markdown source, a server without ranges). */
 export function previewResponse(document: PreviewDocument, rawAsset = false, range?: string | null): Response {
-  if (!document.bytes.byteLength || document.bytes.byteLength > 10 * 1024 * 1024) throw new Error('The file is too large to preview.');
+  if (!document.bytes.byteLength) throw new Error('The file is empty.');
   const mime = previewMime(document.name, document.mime);
-  let body: Uint8Array | string = document.bytes, contentType = mime, markdownCsp: string | undefined;
+  let body: Uint8Array | string = document.bytes, contentType = mime, csp = previewCsp(mime);
   if (!rawAsset && mime === 'text/markdown' && document.bytes.byteLength <= MARKDOWN_RENDER_LIMIT) {
     const page = markdownPage(document.name, new TextDecoder().decode(document.bytes));
-    body = page.html; contentType = 'text/html'; markdownCsp = page.csp;
+    body = page.html; contentType = 'text/html'; csp = page.csp;
   } else if (!rawAsset && ['text/plain', 'text/markdown', 'text/css', 'text/javascript', 'application/octet-stream'].includes(mime)) {
-    const text = mime === 'application/octet-stream' ? 'This file cannot be previewed. Use Save or Open externally.' : new TextDecoder().decode(document.bytes);
-    body = `<!doctype html><meta charset="utf-8"><title>${escapeHtml(document.name)}</title><style>body{margin:20px;color:#1f2937;background:white;font:16px/1.5 system-ui}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><pre>${escapeHtml(text)}</pre>`;
+    body = textPage(document.name, mime === 'application/octet-stream' ? CANNOT_PREVIEW : new TextDecoder().decode(document.bytes));
     contentType = 'text/html';
   }
-  const pdfViewer = pdfExtension;
-  const csp = mime === 'application/pdf'
-    ? `default-src 'none'; style-src ${pdfViewer}; frame-src ${pdfViewer}; object-src 'self'`
-    : markdownCsp ? markdownCsp
-    : "default-src 'self' https: http: data: blob:; connect-src 'self' https: http: ws: wss:; script-src 'self' 'unsafe-inline' https: http:; style-src 'self' 'unsafe-inline' https: http:; object-src 'none'; base-uri 'self'; frame-src https: http:; form-action https: http:";
-  const headers: Record<string, string> = { 'Content-Type': contentType + (contentType.startsWith('text/') ? '; charset=utf-8' : ''), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': csp };
+  const headers = previewHeaders(contentType, csp);
   if (typeof body === 'string') return new Response(body, { headers });
   // Media elements seek with Range requests.
   headers['Accept-Ranges'] = 'bytes';
