@@ -301,6 +301,8 @@ type RowState = 'loading' | 'ready' | 'error';
 export function MessageAttachments({ files, attachments, gallery, server }: { files: AttachmentFiles; attachments: Attachment[]; gallery?: () => ReadonlyArray<readonly Attachment[] | undefined>;
   /** The connection's server address: a published HTML page opens at its link there. */ server?: string | null }) {
   const [state, setState] = useState<Record<string, RowState>>({});
+  // Server thumbnails that have loaded; a failed one leaves the tile as it was (no error text).
+  const [, setTiles] = useState(0);
   // Redraw while a download of this message's files reports progress.
   const [, setProgressTick] = useState(0);
   useEffect(() => files.onProgress(() => setProgressTick(tick => tick + 1)), [files]);
@@ -319,9 +321,14 @@ export function MessageAttachments({ files, attachments, gallery, server }: { fi
       () => { if (alive.current) setState(old => ({ ...old, [attachment.id]: 'error' })); });
   };
   useEffect(() => {
-    // Large images download only when tapped, so a 100 MB photo does not load on its own over cellular.
-    for (const attachment of attachments) if (attachment.state === 'available' && isImage(attachment.mime, attachment.name)
-      && (attachment.size ?? 0) <= MAX_THUMBNAIL_BYTES) load(attachment);
+    for (const attachment of attachments) {
+      if (attachment.state !== 'available' || !isImage(attachment.mime, attachment.name) || files.peek(attachment.id)) continue;
+      // The server's small image: any size, and only a few KB over cellular.
+      if (files.client.supportsAttachmentThumbnails) {
+        if (!files.peekThumbnail(attachment.id)) files.thumbnail(attachment).then(uri => { if (alive.current && uri) setTiles(n => n + 1); }, () => {});
+      // Without it, large images download only when tapped, so a 100 MB photo does not load on its own over cellular.
+      } else if ((attachment.size ?? 0) <= MAX_THUMBNAIL_BYTES) load(attachment);
+    }
   }, [attachments, files]);
   const open = (attachment: Attachment) => {
     if (!focusedRef.current) return;
@@ -356,7 +363,7 @@ export function MessageAttachments({ files, attachments, gallery, server }: { fi
     return <Pressable key={attachment.id} accessibilityRole="button" accessibilityLabel={`View attachment: ${label}`} style={styles.tile}
       disabled={attachment.state !== 'available'} onPress={() => open(attachment)}>
       {image && <View style={styles.thumb}>
-        {ready && <Image source={{ uri: ready.uri }} style={styles.thumb} />}
+        {(ready || files.peekThumbnail(attachment.id)) && <Image source={{ uri: ready?.uri ?? files.peekThumbnail(attachment.id)! }} style={styles.thumb} />}
       </View>}
       <View style={styles.fileText}><Text style={styles.title} numberOfLines={2}>{label}</Text>
         <Text style={styles.detail}>{attachment.state !== 'available' ? 'Attachment unavailable for now' : attachmentPageUrl(server, attachment)

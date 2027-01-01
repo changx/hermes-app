@@ -1,5 +1,5 @@
 import { LiveSessionClient } from './liveClient';
-import { ProtocolError, type Options, type Receipt, type Attachment, type Interaction, type VaultPrompt, type VaultPromptAnswer, type LocalFile, type ChunkReader, type TransferProgress } from './index';
+import { ProtocolError, type Options, type Receipt, type Attachment, type Interaction, type VaultPrompt, type VaultPromptAnswer, type LocalFile, type ChunkReader, type TransferProgress, type ThumbnailEdge } from './index';
 import type { LiveFrame } from './liveProtocol';
 import type { OpenTimingObserver } from './openTiming';
 
@@ -123,6 +123,8 @@ export class LivePageClient extends LiveSessionClient {
   override async answerVaultPrompt(item: VaultPrompt,answer: VaultPromptAnswer) { return this.requirePage(item.thread_id).answerVaultPrompt(item,answer); }
   override async getAttachment(id: string,key: string,signal?: AbortSignal) { return this.requirePage(id).getAttachment(id,key,signal); }
   override async download(id: string,key: string,signal?: AbortSignal) { return this.requirePage(id).download(id,key,signal); }
+  override async thumbnail(id: string,key: string,signal?: AbortSignal,edge?: ThumbnailEdge) { return this.requirePage(id).thumbnail(id,key,signal,edge); }
+  override async thumbnailFile(id: string,key: string,destination: string,signal?: AbortSignal,edge?: ThumbnailEdge) { return this.requirePage(id).thumbnailFile(id,key,destination,signal,edge); }
   override async attachmentRange(id: string,key: string,range: string | undefined,signal?: AbortSignal) { return this.requirePage(id).attachmentRange(id,key,range,signal); }
   override async downloadFile(id: string,key: string,destination: string,signal?: AbortSignal,onProgress?: TransferProgress) { return this.requirePage(id).downloadFile(id,key,destination,signal,onProgress); }
   override async uploadFile(id: string,name: string,file: LocalFile,signal?: AbortSignal) {

@@ -72,6 +72,8 @@ export type DesktopAttachment = Readonly<{
   publicUrl?: string;
   /** Web page link of a published HTML attachment, on the connection's own server. */
   pageUrl?: string;
+  /** The server makes a small image of it for the message (plugin `attachment_thumbnails`), whatever its size. */
+  thumbnail?: boolean;
   state: "available" | "missing" | "deleted" | "uploading";
 }>;
 export type DesktopInteraction = Readonly<{

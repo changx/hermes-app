@@ -82,6 +82,8 @@ export class AttachmentFiles {
   private pending = new Map<string, { controller: AbortController; task: Promise<LoadedAttachment | undefined> }>();
   private files: File[] = [];
   private generation = 0;
+  private tiles = new Map<string, string>();
+  private tilePending = new Map<string, { controller: AbortController; task: Promise<string | undefined> }>();
   constructor(readonly client: HermesClient, readonly threadId: string) {}
 
   peek(id: string): LoadedAttachment | undefined { return this.ready.get(id); }
@@ -147,10 +149,55 @@ export class AttachmentFiles {
     return task;
   }
 
+  /** URI of the server's small image, once loaded. */
+  peekThumbnail(id: string): string | undefined { return this.tiles.get(id); }
+
+  /**
+   * The server's small image of an image attachment (capability `attachment_thumbnails`, 256 px long edge) in a
+   * cache file, whatever the original size. The original still downloads only when the gallery opens it.
+   * Rejects when the server cannot make one; resolves undefined only when `dispose()` ended it.
+   */
+  thumbnail(attachment: Attachment): Promise<string | undefined> {
+    if (!this.client.supportsAttachmentThumbnails || attachment.state !== 'available') return Promise.reject(new Error('unavailable'));
+    const done = this.tiles.get(attachment.id);
+    if (done) return Promise.resolve(done);
+    const running = this.tilePending.get(attachment.id);
+    if (running) return running.task;
+    const controller = new AbortController(), generation = this.generation;
+    const task = (async (): Promise<string | undefined> => {
+      let release: (() => void) | undefined;
+      const file = ownedFile('.webp');
+      try {
+        release = await attachmentSlot(controller.signal);
+        if (this.client.supportsFileTransfer) {
+          const size = await this.client.thumbnailFile(this.threadId, attachment.id, file.uri, controller.signal, 256);
+          if (!size || size !== fileSize(file)) throw new Error('invalid body');
+        } else {
+          const bytes = await this.client.thumbnail(this.threadId, attachment.id, controller.signal, 256);
+          if (!bytes.length) throw new Error('invalid body');
+          file.create(); file.writeSync(bytes);
+        }
+        if (controller.signal.aborted || generation !== this.generation) { forgetFile(file); return undefined; }
+        this.files.push(file); this.tiles.set(attachment.id, file.uri);
+        return file.uri;
+      } catch (error) {
+        forgetFile(file);
+        if (controller.signal.aborted || generation !== this.generation) return undefined;
+        throw error;
+      } finally {
+        release?.();
+        if (this.tilePending.get(attachment.id)?.controller === controller) this.tilePending.delete(attachment.id);
+      }
+    })();
+    this.tilePending.set(attachment.id, { controller, task });
+    return task;
+  }
+
   /** Ends running downloads and deletes the files. The instance stays usable (effect replay). */
   dispose() {
     this.generation++;
     this.pending.forEach(entry => entry.controller.abort()); this.pending.clear();
+    this.tilePending.forEach(entry => entry.controller.abort()); this.tilePending.clear(); this.tiles.clear();
     this.ready.clear(); this.progress.clear();
     this.files.forEach(forgetFile); this.files = [];
   }

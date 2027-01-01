@@ -899,8 +899,11 @@ pre.click-copy[data-copy-note]::after { top: 50%; right: 8px; transform: transla
 .external-action-button .conversation-loading-spinner { width: 12px; height: 12px; }
 .external-action-note { color: var(--app-muted); font-size: calc(var(--app-font-size) * .85); overflow-wrap: anywhere; white-space: pre-line; }
 .external-action-error { color: #b42318; }
+/* Message image: its own aspect ratio, up to the column width and 480px high, never enlarged.
+   The 260px box holds the place only while the image loads. */
 .attachment-image { display: block; width: 100%; height: 260px; overflow: hidden; padding: 0; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-background); cursor: pointer; }
-.attachment-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.attachment-image:has(> img) { width: fit-content; max-width: 100%; height: auto; }
+.attachment-image img { display: block; width: auto; height: auto; max-width: 100%; max-height: 480px; }
 .attachment-thumbnail-host { display: inline-flex; flex: 0 0 40px; width: 40px; height: 40px; }
 .attachment-thumbnail { display: inline-flex; flex: 0 0 40px; position: relative; align-items: center; justify-content: center; width: 40px; height: 40px; overflow: hidden; border: 1px solid var(--app-border); border-radius: 6px; background: white; color: var(--app-muted); vertical-align: middle; }
 .attachment-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }

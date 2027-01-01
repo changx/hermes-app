@@ -31,3 +31,13 @@ export function attachmentInputs(value: unknown): AttachmentInput[] {
     return { name: item.name, bytes: item.bytes };
   });
 }
+
+/** Image types the server makes a thumbnail of (plugin `thumbnails.py`, capability `attachment_thumbnails`). */
+export function serverThumbnailImage(name: string, mime = ''): boolean {
+  const type = mime.toLowerCase().split(';')[0].trim();
+  return /^image\/(png|jpeg|gif|webp|bmp|tiff|heic|heif|avif|x-icon)$/.test(type) || /\.(png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(name);
+}
+/** GIF and WebP up to MAX_PREVIEW_BYTES show their original, so an animation still plays in the message. */
+export function showsOriginalImage(name: string, mime: string, size: number): boolean {
+  return size > 0 && size <= MAX_PREVIEW_BYTES && (/^image\/(gif|webp)$/i.test(mime.split(';')[0].trim()) || /\.(gif|webp)$/i.test(name));
+}

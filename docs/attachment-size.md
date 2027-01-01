@@ -8,7 +8,7 @@ Status: released 2026-10-15 (desktop v0.1.91, Expo test entry, plugin 0.2.38 act
 - A message attachment can be up to 100 MB (100 MiB) on desktop and phone. Before, the limit was 10 MB.
 - One message still takes up to 8 attachments.
 - A larger file is refused before upload with "over 100 MB" (phone) or "each between 1 byte and 100 MiB" (desktop).
-- The phone shows image thumbnails on its own only for images up to 10 MB. A larger image downloads when tapped.
+- The phone shows image thumbnails on its own only for images up to 10 MB. A larger image downloads when tapped. With a server that has `attachment_thumbnails`, every image shows the server's small image instead (see [File preview](file-preview.md#message-images-from-server-thumbnails)).
 - In-app preview keeps its 10 MB limit:
   - Desktop: the preview gallery and image thumbnails leave out files above 10 MB. Save and Open work up to 100 MB.
     Update (2026-12-08, candidate): video and audio up to 2 GB preview on desktop; they stream from a cache file. See [Large video and audio on desktop](file-preview.md#large-video-and-audio-on-desktop-2026-12-08).

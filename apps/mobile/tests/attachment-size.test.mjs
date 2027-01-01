@@ -198,3 +198,31 @@ test('a published HTML attachment opens its web page on this connection, not the
   assert.match(app, /<MessageAttachments files=\{attachmentFiles\} attachments=\{row\.attachments\} gallery=\{gallery\} server=\{config\?\.baseUrl\} \/>/, 'the page joins the connection server');
   assert.match(app, /\[attachmentFiles, gallery, config\?\.baseUrl\]\);/, 'rows redraw when the server changes');
 });
+
+test('server thumbnails: any image size loads a 256 px tile into a cache file; the original waits for the gallery', async () => {
+  const calls = [];
+  const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 tile');
+  const client = { supportsAttachmentThumbnails: true, supportsFileTransfer: true,
+    async thumbnailFile(thread, id, uri, signal, edge) { calls.push(['file', thread, id, edge]); fs.writeFileSync(fileURLToPath(uri), webp); return webp.length; },
+    async thumbnail(thread, id, signal, edge) { calls.push(['bytes', thread, id, edge]); return new Uint8Array(webp); },
+    async downloadFile() { calls.push(['original']); throw new Error('not used'); } };
+  const files = new AttachmentFiles(client, 'T');
+  const photo = { id: 'att_big', thread_id: 'T', name: 'photo.heic', mime: 'image/heic', size: 300 * MiB, state: 'available' };
+  const [a, b] = await Promise.all([files.thumbnail(photo), files.thumbnail(photo)]);
+  assert.equal(a, b); assert.equal(files.peekThumbnail('att_big'), a);
+  assert.deepEqual(fs.readFileSync(fileURLToPath(a)), webp);
+  assert.deepEqual(calls, [['file', 'T', 'att_big', 256]], 'one request, the small size, no original');
+  assert.equal(files.peek('att_big'), undefined);
+  files.dispose();
+  assert.equal(files.peekThumbnail('att_big'), undefined); assert.equal(fs.existsSync(fileURLToPath(a)), false, 'cache file removed');
+  // Without native file transfer the bytes are written to the cache file.
+  client.supportsFileTransfer = false;
+  const uri = await files.thumbnail(photo);
+  assert.deepEqual(fs.readFileSync(fileURLToPath(uri)), webp); assert.deepEqual(calls.at(-1), ['bytes', 'T', 'att_big', 256]);
+  // A server without thumbnails: refused, the tile keeps the old rule.
+  client.supportsAttachmentThumbnails = false; files.dispose();
+  await assert.rejects(files.thumbnail(photo));
+  const source = fs.readFileSync(new URL('../src/Attachments.tsx', import.meta.url), 'utf8');
+  assert.match(source, /if \(files\.client\.supportsAttachmentThumbnails\) \{/);
+  assert.match(source, /\} else if \(\(attachment\.size \?\? 0\) <= MAX_THUMBNAIL_BYTES\) load\(attachment\);/);
+});

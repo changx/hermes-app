@@ -29,9 +29,9 @@ async function imageSlot(): Promise<() => void> {
 export function useAttachmentImage(host: RefObject<HTMLElement | null>, attachment?: DesktopAttachment, file?: File) {
   const key = file ?? attachment?.id;
   const name = file?.name ?? attachment?.name ?? 'Attachment', mime = file?.type ?? attachment?.mime ?? '';
-  // Images above the preview limit show the file face, not an image or a failed thumbnail.
   const size = file?.size ?? attachment?.size ?? 0;
-  const image = imageThumbnailSupported(name, mime, !!file) && size <= MAX_PREVIEW_BYTES;
+  // A server thumbnail has no size limit; otherwise images above the preview limit show the file face.
+  const image = !file && attachment?.thumbnail === true || imageThumbnailSupported(name, mime, !!file) && size <= MAX_PREVIEW_BYTES;
   const [value, setValue] = useState<{ key: typeof key; src?: string; failed?: boolean }>({ key });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {

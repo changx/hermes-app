@@ -2,7 +2,7 @@ import { userMessageText } from '../../../../packages/client/src/userMessage';
 import { DEVICE_NOT_BOUND_MESSAGE, isDeviceNotBoundError } from '../../../../packages/client/src/sendErrors';
 import { externalActionFailure, externalFileFailure } from '@hermes-app/client';
 import { randomBytes, randomUUID } from "node:crypto";
-import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput } from '../shared/attachment-input';
+import { attachmentInputs, MAX_ATTACHMENT_BYTES, MAX_FILE_ATTACHMENT_BYTES, MAX_PREVIEW_BYTES, type AttachmentInput, serverThumbnailImage, showsOriginalImage } from '../shared/attachment-input';
 import { MediaFile, mediaCacheFolder, previewableSize } from './media-file';
 import { StreamedPreview } from './streamed-preview';
 import { RowCache } from './row-cache';
@@ -461,7 +461,8 @@ export class DesktopConnectionService {
   private projectAttachment(attachment: Attachment): DesktopAttachment {
     const { id, name = "Attachment", mime = "application/octet-stream", size = 0, state, public_url } = attachment;
     const pageUrl = attachmentPageUrl(this.connection?.baseUrl, attachment);
-    return { id, name, mime, size, state, ...(public_url ? { publicUrl: public_url } : {}), ...(pageUrl ? { pageUrl } : {}) };
+    const thumbnail = this.client?.supportsAttachmentThumbnails === true && serverThumbnailImage(name, mime) && !showsOriginalImage(name, mime, size);
+    return { id, name, mime, size, state, ...(public_url ? { publicUrl: public_url } : {}), ...(pageUrl ? { pageUrl } : {}), ...(thumbnail ? { thumbnail } : {}) };
   }
 
   private changed(): void {
@@ -1702,9 +1703,16 @@ export class DesktopConnectionService {
     this.changed();
   }
 
+  /** The message image: the server's small WebP (any size, also HEIC), or — for GIF/WebP up to 10 MiB and servers
+   * without thumbnails — the original up to MAX_PREVIEW_BYTES. */
   async previewAttachmentImage(attachmentId: string, targetThreadId = this.selectedThreadId): Promise<string> {
     const client = this.requireClient(), threadId = targetThreadId;
     const attachment = client.attachments.get(attachmentId);
+    if (threadId && attachment && attachment.thread_id === threadId && attachment.state === "available" && this.projectAttachment(attachment).thumbnail) {
+      const bytes = await client.thumbnail(threadId, attachmentId);
+      if (this.client !== client || !bytes.length || bytes.length > 8 * 1024 * 1024 || new TextDecoder().decode(bytes.subarray(8, 12)) !== "WEBP") throw new Error("The image is unavailable.");
+      return `data:image/webp;base64,${Buffer.from(bytes).toString("base64")}`;
+    }
     if (!threadId || !attachment || attachment.thread_id !== threadId || attachment.state !== "available"
         || !/^image\/(png|jpeg|gif|webp)$/.test(attachment.mime ?? "") || !attachment.size || attachment.size > MAX_PREVIEW_BYTES) {
       throw new Error("The image is unavailable.");

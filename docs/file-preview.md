@@ -208,3 +208,33 @@ Verification:
 - `tests/media-file.test.mjs`: a local 11 MiB video and an 11 MiB text file stream from disk; the user file stays.
 - `tests/range-preview-native.test.mjs` (Electron/Xvfb): a 12 MiB video gets metadata while its last MiB is held, plays and seeks; a gallery of 5 slides includes an 11 MiB PDF (rendered) and a 13 MB log (Chromium text view); Markdown renders a table and a sibling image; pinch zoom (CDP `Input.synthesizePinchGesture`) enlarges a gallery image and a single image above 2×; closing ends all streams; no cache file. Without the `dom-ready` zoom limit the test fails.
 - Not yet done: a real 2.2 GB video on a Mac through `agent.tuly.space` or `hermes-space.tuly.space`, and trackpad pinch on a Mac. Linux Electron results do not prove macOS behaviour.
+
+## Message images from server thumbnails
+
+Problem: a message image showed in a fixed 260 px-high box on the desktop and in a 62×62 tile on the phone. Both downloaded the original, so images above 10 MiB showed only the file face.
+
+Server (hermes-app-plugin, capability `attachment_thumbnails`):
+
+- `GET /v1/threads/{id}/attachments/{aid}/thumbnail?edge=1536|256` returns a WebP. Its long edge is at most `edge` px, it is upright by EXIF orientation, and it is never enlarged.
+- The server makes it once, in a resource-limited subprocess, and caches it. Details: `docs/attachment-thumbnails.md` in the plugin repo.
+
+Clients, when the server has the capability:
+
+- Desktop: every message image uses the 1536 px thumbnail, whatever its size.
+  - The image keeps its aspect ratio, up to the column width (768 px) and 480 px high, never enlarged (`.attachment-image` in `styles.css`).
+  - A click opens the original in the zoomable preview.
+  - Animated GIF/WebP up to 10 MiB still use the original, so they keep their animation. Larger ones show the first frame.
+  - Code: `serverThumbnailImage` / `showsOriginalImage` (`shared/attachment-input.ts`), `projectAttachment` (`main/connection-service.ts`), `renderer/attachment-thumbnail.tsx`.
+- Phone: the tile uses the 256 px thumbnail (`AttachmentFiles.thumbnail`, `apps/mobile/src/attachmentFiles.ts`). The original downloads only when the gallery opens it.
+- Shared client: `HermesClient.thumbnail` / `thumbnailFile` with an `edge` argument (default 1536), and `supportsAttachmentThumbnails`.
+- If the thumbnail fails (415/503), the card shows the file face.
+- Old servers keep the old behaviour: the original up to 10 MiB.
+
+Tests:
+
+- `apps/desktop/tests/range-preview-native.test.mjs` (real Electron):
+  - a 1536×1024 thumbnail fills the 520 px test column at 3:2;
+  - a portrait one is 480 px high;
+  - no attachment is read whole.
+- `apps/mobile/tests/attachment-size.test.mjs`: one 256 px request for a 300 MiB HEIC, no original download, cache files removed on dispose, old-server fallback.
+
