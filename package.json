@@ -11,8 +11,8 @@
   "overrides": {
     "dompurify": "3.5.1",
     "katex": "0.18.10",
-    "glob": "14.0.6",
-    "minimatch": "11.0.10"
+    "glob": "15.0.21",
+    "minimatch": "11.0.33"
   },
   "workspaces": [
     "apps/desktop",
@@ -31,6 +31,6 @@
     "esbuild": "0.28.1",
     "react-test-renderer": "19.2.3",
     "typescript": "6.0.3",
-    "ws": "7.5.14"
+    "ws": "7.5.16"
   }
 }
