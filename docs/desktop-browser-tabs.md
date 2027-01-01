@@ -11,7 +11,7 @@ Status: released in desktop v0.1.179 (2026-12-29). macOS acceptance on Jamie's M
 - Each Session still has one browser (in the sidebar or in its separate window, see [desktop-browser-window.md](desktop-browser-window.md)). The browser now has a row of tabs above the toolbar. The row shows even with one tab.
 - Each tab is its own page with its own history, address, loading state, errors, downloads notice and Agent state. All tabs of a Session use the same login partition (per Project, see [desktop-browser-control.md](desktop-browser-control.md) §8).
 - A browser has at most 20 tabs (`MAX_BROWSER_TABS`). Each tab is a separate page process. At the limit, a new tab is not opened and the browser shows: "This browser has 20 tabs. Close a tab to open another."
-- Only the front tab shows. Tabs behind it keep their live page (no reload) and keep playing sound while their browser shows. When the browser is hidden (another Session in front), all its tabs are muted, as before.
+- Only the front tab shows. Tabs behind it keep their live page (no reload) and keep playing sound while their browser shows. When the browser goes out of view (another Session in front, or the browser closed in the sidebar), each tab pauses its video and audio (in every frame) and is muted. A tab with a video in Picture in Picture is not paused and not muted. Back in view, the tab is unmuted; paused media stays paused until the user plays it (`BrowserSidebar.audible`, 2026-12-31). Before, hidden tabs were only muted and kept playing.
 
 Where an address opens:
 

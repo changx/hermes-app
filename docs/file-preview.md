@@ -249,3 +249,31 @@ Tests:
 - Clients use Range and thumbnails only when the server reports `attachment_ranges` / `attachment_thumbnails`. Until the restart they keep the old behaviour.
 - Rollback: plugin `current` → `releases/0.2.81` and a Gateway restart; App `git revert e983bf8 9bb393f`, Expo restart; iOS `publish.mjs rollback --platform ios --runtime cb58c70b01e88555c25e32b4a948a27c975fa102 --to f53899ab-d2c9-4430-b7db-b65eb358a64c`; desktop: release a higher version.
 - Open: a check of the live server after the restart (the 2.2 GB video and a real HEIC); Mac and iPhone visual check.
+
+## Fixes after v0.1.181 (2026-12-31)
+
+### Load error over a playing video
+
+Problem: the single-file preview of a video showed "The page could not be loaded. Check the address or reload." in the browser toolbar, while the video loaded and played under it.
+
+Cause: Chromium hands a video or audio URL to its own player and drops the first navigation stream (the request without `Range`). Electron then rejects `loadURL` with `ERR_FAILED` (-2), but no `did-fail-load` fires. `BrowserSidebar.navigate` showed every `loadURL` rejection as an error.
+
+Fix: a `loadURL` rejection is an error only when the page did not commit the URL. A committed page reports real failures through `did-fail-load` (unchanged; `ERR_ABORTED` stays ignored).
+
+Proof:
+- Real Electron, real `HermesClient` and desktop transport, against the public space server (`hermes-space.tuly.space`, the 2,218,341,395-byte MP4):
+  - v0.1.181 code: the video plays and seeks to 2200 s, and the toolbar shows the error.
+  - Fixed code: the same run shows no error.
+- `range-preview-native.test.mjs` now checks that there is no toolbar error over the playing video (it fails on v0.1.181 with this text). It also checks that a refused connection still shows the error.
+
+### Hidden video kept playing muted
+
+Problem: when the browser went out of view (another Session in front), a preview video was muted but kept playing.
+
+Fix: out of view, the tab pauses video and audio in every frame and is muted. A video in Picture in Picture keeps playing with sound. Back in view, the tab is unmuted and paused media stays paused. See [desktop-browser-tabs.md](desktop-browser-tabs.md).
+
+Test: `range-preview-native.test.mjs` (real Electron):
+- out of view, the video is paused and muted (the old mute-only code times out here);
+- back in view, it is unmuted and still paused;
+- in Picture in Picture, out of view, it keeps playing and is not muted.
+

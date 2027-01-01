@@ -75,9 +75,13 @@ type Page = {
   /** This tab shows the Session's attachment previews; the next preview replaces it. */ preview: boolean;
   control?: BrowserControlState; ledger: InputLedger; idle?: NodeJS.Timeout; resume: Set<() => void>; handoff?: () => void; action?: AbortController;
   requests: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>;
+  /** The page may play sound: its browser is in view (see `audible`). */ audible?: boolean;
 };
 /** Tabs per Session browser. Each tab is a separate page process. */
 export const MAX_BROWSER_TABS = 20;
+// Run in every frame of a browser that went out of view (frames of other sites have their own document).
+const PICTURE_IN_PICTURE = '!!document.pictureInPictureElement';
+const PAUSE_MEDIA = 'document.querySelectorAll("video, audio").forEach(media => { try { media.pause(); } catch {} })';
 const TAB_LIMIT_TEXT = `This browser has ${MAX_BROWSER_TABS} tabs. Close a tab to open another.`;
 const BLANK_TITLE = 'Browser';
 /** A tab with no page: a new link or preview opens in it instead of in another tab. */
@@ -641,7 +645,13 @@ export class DesktopBrowserSidebar {
     const generation = ++page.generation;
     this.update(page, { error: undefined, title: url === 'about:blank' ? BLANK_TITLE : page.state.title });
     try { await page.view.webContents.loadURL(url); }
-    catch (error) { if (this.alive(page) && page.generation === generation) this.update(page, { loading: false, error: failure((error as { errno?: number }).errno) }); }
+    catch (error) {
+      // Chromium hands a video or audio URL to its own player and drops the first navigation stream, so loadURL
+      // rejects (ERR_FAILED) although the page committed and plays. A committed page reports real failures through
+      // did-fail-load; only a load that never committed is a failure here.
+      if (!this.alive(page) || page.generation !== generation || page.view.webContents.getURL() === url) return;
+      this.update(page, { loading: false, error: failure((error as { errno?: number }).errno) });
+    }
   }
   /** One file. A streamed item belongs to the preview from here on: closing or replacing the preview disposes it. */
   async document(id: string, file: PreviewItem, resolve?: (name: string) => Promise<PreviewItem | undefined>): Promise<void> {
@@ -691,16 +701,33 @@ export class DesktopBrowserSidebar {
         if (group.window && !group.window.isDestroyed()) {
           // A separate window shows its front tab whenever the window is open; Agent work keeps a real size before the slot is known.
           const slot = group.slot && group.slot.width > 0 && group.slot.height > 0 ? group.slot : undefined;
-          page.view.setBounds(slot ?? { x: 0, y: 0, ...BACKGROUND_SIZE }); page.view.setVisible(!!slot && front); page.view.webContents.setAudioMuted(false);
+          page.view.setBounds(slot ?? { x: 0, y: 0, ...BACKGROUND_SIZE }); page.view.setVisible(!!slot && front); this.audible(page, true);
           continue;
         }
         const show = shown && front;
         // A page Hermes works on in the background keeps a real size, so layout and screenshots stay meaningful.
         page.view.setBounds(show || usable || !page.control ? this.bounds : { x: 0, y: 0, ...BACKGROUND_SIZE });
         // Tabs behind the front tab keep playing sound while their browser shows, as in other browsers.
-        page.view.setVisible(show); page.view.webContents.setAudioMuted(!shown);
+        page.view.setVisible(show); this.audible(page, shown);
       }
     }
+  }
+  /**
+   * A browser that goes out of view (another Session in front, the browser closed in the sidebar) pauses its video
+   * and audio and is muted. A video in Picture in Picture keeps playing with sound, and so does the rest of its page.
+   * Back in view the page is unmuted; paused media stays paused until the user plays it.
+   */
+  private audible(page: Page, on: boolean): void {
+    if (page.audible === on) return;
+    page.audible = on;
+    const contents = page.view.webContents;
+    if (on) { contents.setAudioMuted(false); return; }
+    const frames = () => { try { return contents.isDestroyed() ? [] : contents.mainFrame?.framesInSubtree ?? []; } catch { return []; } };
+    void Promise.all(frames().map(frame => frame.executeJavaScript(PICTURE_IN_PICTURE).catch(() => false))).then(found => {
+      if (page.audible !== false || contents.isDestroyed() || found.some(Boolean)) return;
+      contents.setAudioMuted(true);
+      for (const frame of frames()) void frame.executeJavaScript(PAUSE_MEDIA).catch(() => {});
+    });
   }
   /** Closes one tab. The last tab closes the browser. */
   private removePage(page: Page): void {

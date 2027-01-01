@@ -79,9 +79,27 @@ const preview=(chat,name)=>evaluate(chat,'(()=>{const row=[...document.querySele
  const video='document.querySelector("video")';
  await until(()=>evaluate(web,'(v=>!!v&&v.readyState>=1&&v.videoWidth===32)('+video+')'),'metadata loads before the file is complete');
  assert.ok(ranges.some(([id,range])=>id==='big'&&/^bytes=0-/.test(range??'')),'Range passed through: '+JSON.stringify(ranges));
+ // Chromium hands a media URL to its own player and drops the first navigation stream: loadURL rejects although
+ // the page committed and plays. The toolbar must not show a load error over the playing video.
+ await new Promise(r=>setTimeout(r,500));
+ assert.equal(browser.state(tab.id)?.error,undefined,'no load error over a working video: '+browser.state(tab.id)?.error);
  release();
  await evaluate(web,'(v=>{v.muted=true;return v.play()})('+video+')');await until(()=>evaluate(web,'!'+video+'.paused&&'+video+'.currentTime>0'),'video plays');
  await evaluate(web,'(v=>{v.pause();v.currentTime=v.duration/2})('+video+')');await until(()=>evaluate(web,'(v=>!v.seeking&&Math.abs(v.currentTime-v.duration/2)<0.2)('+video+')'),'seek');
+ // Out of view (another Session in front): the video pauses and the page is muted; back in view it is unmuted and stays paused.
+ const playing=()=>evaluate(web,'!'+video+'.paused');
+ await evaluate(web,'(v=>{v.muted=false;v.loop=true;return v.play()})('+video+')',true);await until(playing,'plays again');
+ browser.layout(tab.id,false);
+ await until(async()=>!(await playing())&&web.isAudioMuted(),'out of view: paused and muted');
+ browser.layout(tab.id,true);await until(()=>!web.isAudioMuted(),'back in view: unmuted');
+ assert.equal(await playing(),false,'stays paused until the user plays it');
+ // Picture in Picture: out of view the video keeps playing with sound.
+ await evaluate(web,'(v=>v.play().then(()=>v.requestPictureInPicture()).then(()=>true))('+video+')',true);
+ await until(()=>evaluate(web,'document.pictureInPictureElement===document.querySelector("video")'),'picture in picture');
+ browser.layout(tab.id,false);await new Promise(r=>setTimeout(r,800));
+ assert.equal(await playing(),true,'PiP keeps playing');assert.equal(web.isAudioMuted(),false,'PiP keeps its sound');
+ await evaluate(web,'document.exitPictureInPicture()',true);browser.layout(tab.id,true);
+ await evaluate(web,'(v=>v.pause())('+video+')');
  // Gallery: every file is a slide, including the 11 MiB PDF and the 13 MB log (both above the old 10 MiB limit).
  await preview(chat,'holiday.mp4');
  await until(()=>evaluate(web,'!!document.getElementById("track")&&document.getElementById("counter").textContent==="1 / 6"'),'gallery of 6 slides');
@@ -111,6 +129,9 @@ const preview=(chat,name)=>evaluate(chat,'(()=>{const row=[...document.querySele
  // Closing the browser ends every open stream.
  await evaluate(shell,'window.hermesDesktop.browserAction("close")');
  await until(()=>open===0,'all range streams end on close');
+ // A real failure still shows the error: a refused connection in a new tab.
+ await browser.open(tab.id,'http://127.0.0.1:9/',{newTab:true});
+ await until(()=>browser.state(tab.id)?.error==="The page could not be loaded. Check the address or reload.",'refused connection shows the error');
  console.log('RANGE_PREVIEW_OK '+JSON.stringify({requests:ranges.length}));app.exit(0);
 })().catch(error=>{console.error(error.stack);app.exit(1)});
 `);
