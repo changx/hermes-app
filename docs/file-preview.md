@@ -277,3 +277,5 @@ Test: `range-preview-native.test.mjs` (real Electron):
 - back in view, it is unmuted and still paused;
 - in Picture in Picture, out of view, it keeps playing and is not muted.
 
+
+Release record: desktop v0.1.182 (tag `v0.1.182`, commit `1a0be39`; fix `112a11c`), built on the Mac mini. App and DMG are Developer ID signed and notarized (DMG submission `84f0bed1-8eea-4444-8357-69f729e6aab6` Accepted), stapled, `spctl` `source=Notarized Developer ID`. All 13 `App code SHA-256` lines match a local build of the tag. The update feed gives 0.1.181 the 0.1.182 zip (sha256 `741b3fd3…`); 0.1.182 gets 204. No plugin, Expo or iOS change. Rollback: release a higher version with `git revert 112a11c`. Open: Mac check by Jamie.
