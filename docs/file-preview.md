@@ -238,3 +238,14 @@ Tests:
   - no attachment is read whole.
 - `apps/mobile/tests/attachment-size.test.mjs`: one 256 px request for a 300 MiB HEIC, no original download, cache files removed on dispose, old-server fallback.
 
+
+## Release record (2026-12-31)
+
+- Plugin v0.2.82 (tag `v0.2.82`, commit `9006260`; features `aa8383d` byte ranges, `d733526` thumbnails). It is installed in `~/.hermes/plugin-releases/hermes-app/current`, which emma, hermes-app-dev, jamie, nan, space and wangyu link to. The release dir equals `git archive v0.2.82` (only `README.txt` differs). The startup recovery probe returned `ok` for all six profiles. **Active only after the Gateway restart.**
+- App `changx/hermes-app` v0.1.181 (tag `v0.1.181`, commit `68b8272`; features `9bb393f`, `e983bf8`; `01f04c8` fix(deps): ws 7.5.16/8.23.4 and the glob override 15.0.21 for the advisories published 2026-12-30/31).
+  - Desktop: built on the Mac mini. App and DMG signed (Developer ID), notarized (DMG submission `b9659c33-d0cb-4057-bb9b-3ea4b6d3a1df` Accepted), stapled, `spctl` `source=Notarized Developer ID`. All 13 `App code SHA-256` lines match a local build of the tag. Update feed: 0.1.180 gets the 0.1.181 zip (sha256 `19f00c8b…`), 0.1.181 gets 204.
+  - Expo: PID 3763533 → 4092320; public iOS/Android bundles `/thumbnail?edge=` 0 → 1 and `supportsAttachmentThumbnails` 0 → 9.
+  - iOS (TestFlight build 4, runtime `cb58c70b…`): signed update `af60eeb8-aad2-4045-8278-da916aff40c1` (no new TestFlight build). It also ships `9bb393f`.
+- Clients use Range and thumbnails only when the server reports `attachment_ranges` / `attachment_thumbnails`. Until the restart they keep the old behaviour.
+- Rollback: plugin `current` → `releases/0.2.81` and a Gateway restart; App `git revert e983bf8 9bb393f`, Expo restart; iOS `publish.mjs rollback --platform ios --runtime cb58c70b01e88555c25e32b4a948a27c975fa102 --to f53899ab-d2c9-4430-b7db-b65eb358a64c`; desktop: release a higher version.
+- Open: a check of the live server after the restart (the 2.2 GB video and a real HEIC); Mac and iPhone visual check.
